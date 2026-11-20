@@ -1,6 +1,6 @@
 import { Container, Graphics } from "pixi.js";
 import { VIEW_H, VIEW_W } from "./layout";
-import { loadSeenSteps, saveSeenSteps, unseenSteps, TUTORIAL_STEPS, type TutorialStep } from "./tutorialSteps";
+import { loadSeenSteps, saveSeenSteps, stepTarget, unseenSteps, TUTORIAL_STEPS, type TutorialStep } from "./tutorialSteps";
 import { addButton, makeText } from "./ui";
 
 const BUBBLE_W = 312;
@@ -70,7 +70,7 @@ export class TutorialView {
     const c = this.container;
     c.removeChildren().forEach((n) => n.destroy({ children: true }));
     const step = this.steps[this.index];
-    const t = step.target;
+    const t = stepTarget(step);
     const accent = this.accent();
 
     // Dim everything except the highlighted target; the dim layer also swallows input.

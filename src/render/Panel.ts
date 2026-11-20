@@ -5,12 +5,13 @@ import { addButton, makeText, type Rect } from "./ui";
 export const PANEL_X = 20;
 export const PANEL_W = VIEW_W - 40;
 const PANEL_Y = 30;
-const PANEL_H = VIEW_H - 60;
 /** Header area (title + one info line) above the scrolling list. */
 const HEADER_H = 80;
 const FOOTER_H = 56;
 const LIST_Y = PANEL_Y + HEADER_H;
-const LIST_H = PANEL_H - HEADER_H - FOOTER_H;
+// The view height depends on the screen, so these are read at build time.
+const panelH = () => VIEW_H - 60;
+const listH = () => panelH() - HEADER_H - FOOTER_H;
 const DRAG_THRESHOLD = 6;
 
 export type ButtonFn = (parent: Container, rect: Rect, label: string, enabled: boolean, onTap: () => void) => void;
@@ -64,6 +65,8 @@ export class ScrollPanel {
     const backdrop = new Graphics().rect(0, 0, VIEW_W, VIEW_H).fill({ color: 0x000000, alpha: 0.7 });
     backdrop.eventMode = "static";
     c.addChild(backdrop);
+    const PANEL_H = panelH();
+    const LIST_H = listH();
     c.addChild(new Graphics().roundRect(PANEL_X, PANEL_Y, PANEL_W, PANEL_H, 14).fill(0x2a2420));
     c.addChild(makeText(this.title, PANEL_X + 16, PANEL_Y + 12, 20));
     c.addChild(makeText(info, PANEL_X + 16, PANEL_Y + 46, 15, 0xffd27a));
@@ -117,6 +120,7 @@ export class ScrollPanel {
   }
 
   private scrollTo(y: number) {
+    const LIST_H = listH();
     this.scrollY = Math.min(this.maxScroll, Math.max(0, y));
     if (this.list) this.list.y = LIST_Y - this.scrollY;
     if (this.bar && this.maxScroll > 0) {

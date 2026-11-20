@@ -7,7 +7,7 @@ import { iconSprite } from "./icons";
 import { prepSlotHint } from "./slotHint";
 import { makeText } from "./ui";
 
-const ROW_H = 44;
+const ROW_H = 48;
 const SECTION_H = 28;
 
 /** Overlay for the warehouse: take generators off the stations, and put warehouse entries back. */
@@ -31,9 +31,9 @@ export class WarehouseView extends ScrollPanel {
 
   private row(list: Container, y: number, label: string, color: number, itemId?: string) {
     list.addChild(new Graphics().roundRect(PANEL_X + 12, y, PANEL_W - 24, ROW_H - 6, 8).fill(0x3d3028));
-    const icon = itemId ? iconSprite(itemId, PANEL_X + 18, y + 3, 32) : null;
+    const icon = itemId ? iconSprite(itemId, PANEL_X + 18, y + 5, 32) : null;
     if (icon) list.addChild(icon);
-    list.addChild(makeText(label, PANEL_X + (icon ? 56 : 24), y + 10, 14, color));
+    list.addChild(makeText(label, PANEL_X + (icon ? 56 : 24), y + 12, 14, color));
   }
 
   private render() {
@@ -49,7 +49,7 @@ export class WarehouseView extends ScrollPanel {
           else if (!id) this.row(list, y, `第 ${slot + 1} 格　（空）`, 0x8a847b);
           else {
             this.row(list, y, `第 ${slot + 1} 格　${getItem(id)!.name}`, 0xffffff, id);
-            this.button(list, { x: PANEL_X + PANEL_W - 88, y: y + 5, w: 64, h: 28 }, "收回", true, () =>
+            this.button(list, { x: PANEL_X + PANEL_W - 88, y: y + 3, w: 68, h: 36 }, "收回", true, () =>
               this.act(() => g.storeFromStation(station, slot)),
             );
           }
@@ -67,7 +67,7 @@ export class WarehouseView extends ScrollPanel {
         const info = getItem(id)!;
         const label = info.kind === "generator" ? `${info.name}（產出器）` : `${itemLabel(id)} ${info.name}`;
         this.row(list, y, label, 0xffffff, id);
-        this.button(list, { x: PANEL_X + PANEL_W - 88, y: y + 5, w: 64, h: 28 }, "放入", g.canPlace(i), () =>
+        this.button(list, { x: PANEL_X + PANEL_W - 88, y: y + 3, w: 68, h: 36 }, "放入", g.canPlace(i), () =>
           this.act(() => g.placeFromWarehouse(i)),
         );
         y += ROW_H;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { TUTORIAL_STEPS, unseenSteps } from "../src/render/tutorialSteps";
+import { MAX_VIEW_H, MIN_VIEW_H, VIEW_W, fitViewHeight } from "../src/render/layout";
+import { TUTORIAL_STEPS, stepTarget, unseenSteps } from "../src/render/tutorialSteps";
 
 describe("tutorial", () => {
   it("has unique step ids, starting with a welcome and ending with a send-off", () => {
@@ -16,13 +17,17 @@ describe("tutorial", () => {
     expect(unseenSteps(TUTORIAL_STEPS.map((s) => s.id))).toEqual([]);
   });
 
-  it("keeps highlight targets inside the 360x720 view", () => {
-    for (const s of TUTORIAL_STEPS) {
-      if (!s.target) continue;
-      expect(s.target.x).toBeGreaterThanOrEqual(0);
-      expect(s.target.y).toBeGreaterThanOrEqual(0);
-      expect(s.target.x + s.target.w).toBeLessThanOrEqual(360);
-      expect(s.target.y + s.target.h).toBeLessThanOrEqual(720);
+  it("keeps highlight targets inside the view at every supported height", () => {
+    for (const h of [MIN_VIEW_H, MAX_VIEW_H]) {
+      fitViewHeight(360, h * 1); // a 360-wide screen of that height
+      for (const s of TUTORIAL_STEPS) {
+        const t = stepTarget(s);
+        if (!t) continue;
+        expect(t.x, s.id).toBeGreaterThanOrEqual(0);
+        expect(t.y, s.id).toBeGreaterThanOrEqual(0);
+        expect(t.x + t.w, s.id).toBeLessThanOrEqual(VIEW_W);
+        expect(t.y + t.h, s.id).toBeLessThanOrEqual(h);
+      }
     }
   });
 });

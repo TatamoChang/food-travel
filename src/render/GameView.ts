@@ -4,28 +4,39 @@ import { Game, STATIONS, STATION_SLOTS, type StationId, type TapResult } from ".
 import { story, type Requirement } from "../core/orders";
 import { getItem, itemLabel, recipeFor, type RecipeTier } from "../core/registry";
 import { STATION_NAMES } from "../core/shop";
-import { VIEW_H, VIEW_W } from "./layout";
+import {
+  BOARD_X,
+  BOARD_Y,
+  CELL,
+  GRID_Y,
+  STORY_CARD,
+  VIEW_H,
+  VIEW_W,
+  fitViewHeight,
+  navRect,
+  randomCardRect,
+} from "./layout";
 import { ShopView } from "./ShopView";
 import { RecipeView } from "./RecipeView";
 import { WarehouseView } from "./WarehouseView";
 import { backdropSprite, iconSprite } from "./icons";
+import { SettingsView } from "./SettingsView";
 import { ThemeView } from "./ThemeView";
 import { TutorialView } from "./TutorialView";
 import { getTheme, loadThemeId, saveThemeId, type Theme } from "./themes";
 import { prepSlotHint } from "./slotHint";
-import { addButton, makeText, setButtonColor, type Rect } from "./ui";
+import { addButton, fitText, makeText, setButtonColor, type Rect } from "./ui";
 
-const CELL = 56;
-const BOARD_X = (VIEW_W - COLS * CELL) / 2;
-/** Top of the station row; the normal grid starts one cell below. */
-const BOARD_Y = 266;
-const GRID_Y = BOARD_Y + CELL;
 const DRAG_THRESHOLD = 6;
-/** Icon size on random order cards. */
+/** Icon size and row height on random order cards. */
 const ICON_SMALL = 26;
+const REQ_ROW_H = 30;
 /** Icon size and column width on the story card. */
 const STORY_ICON = 32;
-const STORY_COL = 50;
+const STORY_COL = 48;
+/** Highlight of an order that can be delivered now, and the badge on items an order needs. */
+const READY = 0x8fe388;
+const NEEDED_BADGE = 0x3fa34d;
 const TOAST_MS = 2500;
 /** Toasts with a button stay longer so there is time to tap it. */
 const ACTION_TOAST_MS = 4000;
@@ -64,11 +75,14 @@ export class GameView {
   /** Theme illustration behind everything. */
   private readonly backdrop = new Container();
   private readonly layer = new Container();
-  private readonly hud: Text;
+  /** Energy and coin pills; their text changes every frame. */
+  private readonly hudEnergy: Text;
+  private readonly hudCoins: Text;
   private readonly shop: ShopView;
   private readonly warehouse: WarehouseView;
   private readonly recipes: RecipeView;
   private readonly themes: ThemeView;
+  private readonly settings: SettingsView;
   private readonly tutorial: TutorialView;
   private theme: Theme = getTheme(loadThemeId());
   private readonly toast = new Container();
@@ -83,10 +97,11 @@ export class GameView {
     private readonly onChange: () => void,
   ) {
     this.root.addChild(this.backdrop, this.layer);
-    // Two short lines (energy, coins) leave room for the four HUD buttons.
-    this.hud = makeText("", 10, 3, 12);
-    this.hud.style.stroke = { color: 0x1d1712, width: 3 };
-    this.root.addChild(this.hud);
+    const pill = (x: number, w: number) => new Graphics().roundRect(x, 6, w, 34, 17).fill({ color: 0x000000, alpha: 0.5 });
+    this.hudEnergy = makeText("", 22, 13, 15);
+    this.hudCoins = makeText("", 160, 13, 15);
+    for (const t of [this.hudEnergy, this.hudCoins]) t.style.stroke = { color: 0x1d1712, width: 3 };
+    this.root.addChild(pill(10, 138), pill(154, 104), this.hudEnergy, this.hudCoins);
     // Panel actions can change the stations and board, so redraw before saving.
     const changed = () => {
       this.render();
@@ -97,8 +112,20 @@ export class GameView {
     this.recipes = new RecipeView(game);
     this.themes = new ThemeView(game, (id) => this.applyTheme(id), changed);
     this.tutorial = new TutorialView(() => this.theme.accent);
+    this.settings = new SettingsView([
+      { label: "❓ 說明", description: "從頭重看畫面說明", run: () => this.tutorial.replay() },
+      { label: "🎨 主題", description: "購買與切換畫面主題", run: () => this.themes.open(this.theme.id) },
+    ]);
     this.toast.eventMode = "none";
-    this.root.addChild(this.shop.container, this.warehouse.container, this.recipes.container, this.themes.container, this.toast, this.tutorial.container);
+    this.root.addChild(
+      this.shop.container,
+      this.warehouse.container,
+      this.recipes.container,
+      this.themes.container,
+      this.settings.container,
+      this.toast,
+      this.tutorial.container,
+    );
     app.stage.addChild(this.root);
 
     app.stage.eventMode = "static";
@@ -120,16 +147,30 @@ export class GameView {
     saveThemeId(this.theme.id);
     setButtonColor(this.theme.button);
     this.app.renderer.background.color = this.theme.background;
-    this.backdrop.removeChildren().forEach((c) => c.destroy());
-    const art = backdropSprite(this.theme.id);
-    if (art) this.backdrop.addChild(art);
+    this.drawBackdrop();
     this.render();
   }
 
+  /** Theme art (drawn for 360x720) scaled to cover the current view height, centred horizontally. */
+  private drawBackdrop() {
+    this.backdrop.removeChildren().forEach((c) => c.destroy());
+    const scale = VIEW_H / 720;
+    const art = backdropSprite(this.theme.id, (VIEW_W - VIEW_W * scale) / 2, 0, scale);
+    if (art) this.backdrop.addChild(art);
+  }
+
+  /** Scale the view to the window; on a taller or shorter screen the view height changes and everything is redrawn. */
   private fit() {
-    const s = Math.min(this.app.screen.width / VIEW_W, this.app.screen.height / VIEW_H);
+    const { width, height } = this.app.screen;
+    const before = VIEW_H;
+    fitViewHeight(width, height);
+    const s = Math.min(width / VIEW_W, height / VIEW_H);
     this.root.scale.set(s);
-    this.root.position.set((this.app.screen.width - VIEW_W * s) / 2, (this.app.screen.height - VIEW_H * s) / 2);
+    this.root.position.set((width - VIEW_W * s) / 2, (height - VIEW_H * s) / 2);
+    if (VIEW_H !== before) {
+      this.drawBackdrop();
+      this.render();
+    }
   }
 
   private updateHud() {
@@ -139,7 +180,8 @@ export class GameView {
     const e = this.game.energy;
     const next = e.msToNext(now);
     const timer = next > 0 ? ` ${this.game.activeCharge ? "🔌" : ""}${Math.ceil(next / 1000)}s` : "";
-    this.hud.text = `⚡${e.value}/${e.max}${timer}\n🪙${this.game.coins}`;
+    this.hudEnergy.text = `⚡${e.value}/${e.max}${timer}`;
+    this.hudCoins.text = `🪙${this.game.coins}`;
     this.updateToast(now);
   }
 
@@ -163,7 +205,7 @@ export class GameView {
     const w = t.width + 28 + (next.action ? btnW + 8 : 0);
     const h = Math.max(t.height + 20, next.action ? 44 : 0);
     const x = (VIEW_W - w) / 2;
-    const y = BOARD_Y + 110;
+    const y = GRID_Y + 54;
     t.position.set(x + 14, y + (h - t.height) / 2);
     this.toast.addChild(new Graphics().roundRect(x, y, w, h, 12).fill({ color: 0x000000, alpha: 0.85 }).stroke({ width: 2, color: this.theme.accent }), t);
     // Only a toast with a button takes input; plain ones let taps through to the board.
@@ -208,41 +250,44 @@ export class GameView {
 
   render() {
     this.layer.removeChildren().forEach((c) => c.destroy({ children: true }));
-    this.drawHudButtons();
+    this.drawTopButtons();
     this.drawOrders();
     this.drawStations();
     this.drawBoard();
+    this.drawNav();
     this.updateHud();
   }
 
-  /** Requirement lines: icon, name over "tier have/need", green when the board covers it. */
-  private drawRequirements(reqs: readonly Requirement[], x: number, y: number, colW: number, perRow: number, lineH: number) {
+  /** Random-order requirement rows: icon, then the name (shortened to fit) over "tier have/need". */
+  private drawRequirements(reqs: readonly Requirement[], x: number, y: number, w: number) {
     reqs.forEach((r, i) => {
       const info = getItem(r.itemId)!;
       const have = this.game.board.count(r.itemId);
-      const col = i % perRow;
-      const row = Math.floor(i / perRow);
-      // Name on its own line so long special-dish names fit; tier label goes with the count.
-      const label = `${info.name}\n${itemLabel(r.itemId)} ${Math.min(have, r.count)}/${r.count}`;
-      const ix = x + col * colW;
-      const iy = y + row * lineH;
-      const icon = iconSprite(r.itemId, ix, iy + 2, ICON_SMALL);
+      const iy = y + i * REQ_ROW_H;
+      const icon = iconSprite(r.itemId, x, iy + 1, ICON_SMALL);
       if (icon) this.layer.addChild(icon);
-      const tx = icon ? ix + ICON_SMALL + 2 : ix;
-      this.layer.addChild(makeText(label, tx, iy, 10, have >= r.count ? 0x8fe388 : 0xffffff, colW - (tx - ix) - 2));
+      const tx = x + ICON_SMALL + 3;
+      const color = have >= r.count ? READY : 0xffffff;
+      this.layer.addChild(fitText(info.name, tx, iy - 1, 12, color, x + w - tx));
+      this.layer.addChild(makeText(`${itemLabel(r.itemId)} ${Math.min(have, r.count)}/${r.count}`, tx, iy + 13, 12, color));
     });
   }
 
-  /** Story requirements as icon columns with "label have/need" underneath; tap target-free so the card stays compact. */
+  /** Story requirements as icon columns with "tier have/need" underneath; tap one to see the dish name. */
   private drawStoryRequirements(reqs: readonly Requirement[], x: number, y: number) {
     reqs.forEach((r, i) => {
       const have = this.game.board.count(r.itemId);
       const cx = x + i * STORY_COL;
-      const icon = iconSprite(r.itemId, cx + (STORY_COL - STORY_ICON) / 2 - 4, y, STORY_ICON);
+      const icon = iconSprite(r.itemId, cx + (STORY_COL - STORY_ICON) / 2, y, STORY_ICON);
       if (icon) this.layer.addChild(icon);
-      const t = makeText(`${itemLabel(r.itemId)} ${Math.min(have, r.count)}/${r.count}`, 0, y + STORY_ICON + 2, 10, have >= r.count ? 0x8fe388 : 0xffffff);
-      t.x = cx + (STORY_COL - t.width) / 2 - 4;
-      this.layer.addChild(t);
+      const label = `${itemLabel(r.itemId)} ${Math.min(have, r.count)}/${r.count}`;
+      const t = makeText(label, 0, y + STORY_ICON + 2, 12, have >= r.count ? READY : 0xffffff);
+      t.x = cx + (STORY_COL - t.width) / 2;
+      const hit = new Graphics().rect(cx, y - 2, STORY_COL, STORY_ICON + 20).fill({ color: 0x000000, alpha: 0.001 });
+      hit.eventMode = "static";
+      hit.cursor = "pointer";
+      hit.on("pointertap", () => this.notify({ text: `${getItem(r.itemId)!.name}　${label}` }));
+      this.layer.addChild(hit, t);
     });
   }
 
@@ -255,47 +300,67 @@ export class GameView {
     });
   }
 
-  /** Lives in the rebuilt layer so the warehouse count stays current. */
-  private drawHudButtons() {
+  /** Top right: the settings menu (walkthrough, themes). */
+  private drawTopButtons() {
+    addButton(this.layer, { x: VIEW_W - 56, y: 4, w: 44, h: 38 }, "⚙️", true, () => this.settings.open(), 18);
+  }
+
+  /** Bottom navigation, within thumb reach; in the rebuilt layer so the warehouse count stays current. */
+  private drawNav() {
+    const r = navRect();
+    const gap = 8;
+    const w = (r.w - gap * 2) / 3;
     const n = this.game.warehouse.length;
-    addButton(this.layer, { x: VIEW_W - 250, y: 6, w: 30, h: 28 }, "❓", true, () => this.tutorial.replay());
-    addButton(this.layer, { x: VIEW_W - 216, y: 6, w: 30, h: 28 }, "🎨", true, () => this.themes.open(this.theme.id));
-    addButton(this.layer, { x: VIEW_W - 182, y: 6, w: 56, h: 28 }, "📖食譜", true, () => this.recipes.open());
-    addButton(this.layer, { x: VIEW_W - 122, y: 6, w: 56, h: 28 }, n > 0 ? `📦倉庫${n}` : "📦倉庫", true, () => this.warehouse.open());
-    addButton(this.layer, { x: VIEW_W - 62, y: 6, w: 56, h: 28 }, "🛒商店", true, () => this.shop.open());
+    const items: [string, () => void][] = [
+      ["📖 食譜", () => this.recipes.open()],
+      [n > 0 ? `📦 倉庫 ${n}` : "📦 倉庫", () => this.warehouse.open()],
+      ["🛒 商店", () => this.shop.open()],
+    ];
+    items.forEach(([label, open], i) => addButton(this.layer, { x: r.x + i * (w + gap), y: r.y, w, h: r.h }, label, true, open, 15));
   }
 
   private drawOrders() {
     const g = this.game;
     const stage = g.currentStage;
 
-    const storyRect: Rect = { x: 12, y: 40, w: VIEW_W - 24, h: 86 };
+    const sc = STORY_CARD;
     const boss = !!stage?.boss;
     const t = this.theme;
-    const card = new Graphics()
-      .roundRect(storyRect.x, storyRect.y, storyRect.w, storyRect.h, 10)
-      .fill({ color: boss ? 0x4a2020 : t.storyCard, alpha: t.cardAlpha });
-    if (boss) card.stroke({ width: 3, color: 0xe0483a });
+    const storyReady = g.canDeliverStory();
+    const card = new Graphics().roundRect(sc.x, sc.y, sc.w, sc.h, 10).fill({ color: boss ? 0x4a2020 : t.storyCard, alpha: t.cardAlpha });
+    // A deliverable order lights up green; otherwise a boss keeps its red frame.
+    if (storyReady) card.stroke({ width: 3, color: READY });
+    else if (boss) card.stroke({ width: 3, color: 0xe0483a });
     this.layer.addChild(card);
     if (stage) {
       const head = `${boss ? "👑 BOSS　" : ""}第 ${g.stageIndex + 1}/${story.stages.length} 關　${stage.title}${stage.rewardShard ? "　🧩+1" : ""}`;
-      this.layer.addChild(makeText(head, 22, 46, 13, boss ? 0xff8a7a : t.accent));
-      this.drawStoryRequirements(stage.requirements, 22, 66);
-      this.button({ x: 276, y: 68, w: 62, h: 32 }, "交付", g.canDeliverStory(), () => g.deliverStory());
-      const reward = makeText(`🪙${stage.reward} ⚡${stage.rewardEnergy}`, 0, 104, 10, 0xd8cbb8);
-      reward.x = 307 - reward.width / 2;
+      this.layer.addChild(makeText(head, sc.x + 10, sc.y + 8, 14, boss ? 0xff8a7a : t.accent));
+      this.drawStoryRequirements(stage.requirements, sc.x + 8, sc.y + 30);
+      const bx = sc.x + sc.w - 10 - 70;
+      this.button({ x: bx, y: sc.y + 28, w: 70, h: 40 }, "交付", storyReady, () => g.deliverStory());
+      const reward = makeText(`🪙${stage.reward} ⚡${stage.rewardEnergy}`, 0, sc.y + 71, 12, 0xd8cbb8);
+      reward.x = bx + 35 - reward.width / 2;
       this.layer.addChild(reward);
     } else {
-      this.layer.addChild(makeText("🎉 劇情全部完成！", 22, 70, 16, t.accent));
+      this.layer.addChild(makeText("🎉 劇情全部完成！", sc.x + 10, sc.y + 34, 16, t.accent));
     }
 
     g.randomOrders.forEach((o, i) => {
-      const rect: Rect = { x: 12 + i * 118, y: 134, w: 112, h: 120 };
-      this.layer.addChild(new Graphics().roundRect(rect.x, rect.y, rect.w, rect.h, 10).fill({ color: t.randomCard, alpha: t.cardAlpha }));
-      this.layer.addChild(makeText("隨機訂單", rect.x + 8, rect.y + 5, 11, t.subtle));
-      this.drawRequirements(o.requirements, rect.x + 8, rect.y + 22, 100, 1, 32);
-      this.button({ x: rect.x + 8, y: rect.y + 90, w: rect.w - 16, h: 24 }, `交付 🪙${o.reward}`, g.canDeliverRandom(o.id), () => g.deliverRandom(o.id));
+      const rect = randomCardRect(i);
+      const ready = g.canDeliverRandom(o.id);
+      const card = new Graphics().roundRect(rect.x, rect.y, rect.w, rect.h, 10).fill({ color: t.randomCard, alpha: t.cardAlpha });
+      if (ready) card.stroke({ width: 3, color: READY });
+      this.layer.addChild(card);
+      this.layer.addChild(makeText("隨機訂單", rect.x + 8, rect.y + 5, 12, t.subtle));
+      this.drawRequirements(o.requirements, rect.x + 6, rect.y + 25, rect.w - 10);
+      this.button({ x: rect.x + 6, y: rect.y + rect.h - 38, w: rect.w - 12, h: 32 }, `交付 🪙${o.reward}`, ready, () => g.deliverRandom(o.id));
     });
+  }
+
+  /** Items some order (story or random) still asks for, to badge on the board. */
+  private neededItems(): Set<string> {
+    const reqs = [...(this.game.currentStage?.requirements ?? []), ...this.game.randomOrders.flatMap((o) => o.requirements)];
+    return new Set(reqs.map((r) => r.itemId));
   }
 
   /** Top row: prep station (left 5) and seasoning area (right 1). Tap a generator to produce; empty slots open the warehouse. */
@@ -344,7 +409,7 @@ export class GameView {
     hit.eventMode = "static";
     hit.cursor = "pointer";
     hit.on("pointertap", onTap);
-    const t = makeText(label, 0, 0, 10, 0x8a847b);
+    const t = makeText(label, 0, 0, 12, 0xa89f90);
     t.style.align = "center";
     t.position.set(r.x + (r.w - t.width) / 2, r.y + (r.h - t.height) / 2);
     this.layer.addChild(hit, t);
@@ -355,9 +420,17 @@ export class GameView {
       const r = this.cellRect(i);
       this.layer.addChild(new Graphics().roundRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 6).fill({ color: this.theme.cell, alpha: this.theme.cellAlpha }));
     }
+    const needed = this.neededItems();
     this.game.board.cells.forEach((id, i) => {
       if (!id) return;
       const node = this.makeItem(id);
+      if (needed.has(id)) {
+        node.addChild(new Graphics().circle(CELL - 11, CELL - 11, 8).fill(NEEDED_BADGE).stroke({ width: 2, color: 0xffffff }));
+        const check = makeText("✓", 0, 0, 12, 0xffffff);
+        check.style.fontWeight = "bold";
+        check.position.set(CELL - 11 - check.width / 2, CELL - 11 - check.height / 2);
+        node.addChild(check);
+      }
       const r = this.cellRect(i);
       node.position.set(r.x, r.y);
       node.eventMode = "static";
@@ -384,7 +457,7 @@ export class GameView {
     } else {
       // No icon drawn yet: coloured block with the name.
       const g = new Graphics().roundRect(4, 4, CELL - 8, CELL - 8, 8).fill(color);
-      c.addChild(g, makeText(info.name, 6, 24, 10, 0x1f1a17, CELL - 12));
+      c.addChild(g, makeText(info.name, 6, 24, 12, 0x1f1a17, CELL - 12));
     }
     if (info.kind !== "generator") {
       const lt = makeText(itemLabel(id), 4, 2, 12, 0xffffff);

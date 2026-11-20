@@ -46,12 +46,12 @@ export class ThemeView extends ScrollPanel {
 
         const x = tx + 360 * THUMB + 12;
         list.addChild(makeText(t.name, x, y + 10, 16, 0xffffff));
-        list.addChild(makeText(t.description, x, y + 34, 11, 0xd8cbb8, PANEL_W - (x - PANEL_X) - 16));
+        list.addChild(makeText(t.description, x, y + 34, 12, 0xd8cbb8, PANEL_W - (x - PANEL_X) - 16));
         [t.storyCard, t.randomCard, t.button, t.accent, t.prepFrame].forEach((c, k) => {
           list.addChild(new Graphics().roundRect(x + k * 22, y + 62, 18, 18, 4).fill(c).stroke({ width: 1.5, color: 0x1d1712 }));
         });
 
-        const rect = { x, y: y + 88, w: 100, h: 28 };
+        const rect = { x, y: y + 86, w: 104, h: 34 };
         if (g.isThemeOwned(t.id)) {
           this.button(list, rect, active ? "使用中" : "套用", !active, () => this.apply(t.id));
         } else {

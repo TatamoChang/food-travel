@@ -5,7 +5,7 @@ import { PANEL_W, PANEL_X, ScrollPanel } from "./Panel";
 import { makeText } from "./ui";
 
 const ROW_H = 66;
-const TAB_H = 44;
+const TAB_H = 48;
 
 /** Overlay listing shop products by category tab. Add products in src/data/shop.json; tabs come from productCategory(). */
 export class ShopView extends ScrollPanel {
@@ -58,14 +58,14 @@ export class ShopView extends ScrollPanel {
       PRODUCT_CATEGORIES.forEach((c, i) => {
         const x = PANEL_X + 12 + i * (tabW + 6);
         if (c.id !== this.tab) {
-          this.button(list, { x, y: 0, w: tabW, h: 32 }, c.label, true, () => this.open(c.id));
+          this.button(list, { x, y: 0, w: tabW, h: 38 }, c.label, true, () => this.open(c.id));
           return;
         }
         // Selected tab: gold, not tappable.
-        list.addChild(new Graphics().roundRect(x, 0, tabW, 32, 8).fill(0xffd27a));
+        list.addChild(new Graphics().roundRect(x, 0, tabW, 38, 8).fill(0xffd27a));
         const t = makeText(c.label, 0, 0, 13, 0x1d1712);
         t.style.fontWeight = "bold";
-        t.position.set(x + (tabW - t.width) / 2, (32 - t.height) / 2);
+        t.position.set(x + (tabW - t.width) / 2, (38 - t.height) / 2);
         list.addChild(t);
       });
       const shown = products.filter((p) => productCategory(p) === this.tab);
