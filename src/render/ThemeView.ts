@@ -36,7 +36,7 @@ export class ThemeView extends ScrollPanel {
           new Graphics()
             .roundRect(PANEL_X + 12, y, PANEL_W - 24, ROW_H - 8, 10)
             .fill(0x3d3028)
-            .stroke({ width: active ? 3 : 0, color: t.accent }),
+            .stroke({ width: active ? 3 : 2, color: active ? t.accent : 0x1d1712 }),
         );
         const tx = PANEL_X + 20;
         const ty = y + 8;

@@ -1,9 +1,8 @@
-import { Container, Graphics, Text } from "pixi.js";
+import { Container, Graphics, Rectangle, Text } from "pixi.js";
 
 export type { Rect } from "./layout";
 import type { Rect } from "./layout";
 
-/** Non-interactive label. The stage is "static", so descendants inherit hit-testing; "none" keeps a label from swallowing clicks meant for what is beneath it. */
 /** Like makeText, but shortens `str` with "…" until it fits in `maxW` on one line. */
 export function fitText(str: string, x: number, y: number, size: number, fill: number, maxW: number): Text {
   const t = makeText(str, x, y, size, fill);
@@ -15,6 +14,7 @@ export function fitText(str: string, x: number, y: number, size: number, fill: n
   return t;
 }
 
+/** Non-interactive label. The stage is "static", so descendants inherit hit-testing; "none" keeps a label from swallowing clicks meant for what is beneath it. */
 export function makeText(str: string, x: number, y: number, size: number, fill = 0xffffff, wrap = 0): Text {
   const t = new Text({
     text: str,
@@ -32,14 +32,62 @@ export function setButtonColor(color: number) {
   buttonColor = color;
 }
 
+/** Comic-style outline colour, shared with the item icons. */
+export const INK = 0x1d1712;
+/** Depth of a button's lip below its face. */
+const LIP = 3;
+
+/** `color` darkened towards black by `f` (0 = unchanged, 1 = black). */
+export function shade(color: number, f: number): number {
+  const k = 1 - f;
+  const r = Math.round(((color >> 16) & 0xff) * k);
+  const g = Math.round(((color >> 8) & 0xff) * k);
+  const b = Math.round((color & 0xff) * k);
+  return (r << 16) | (g << 8) | b;
+}
+
+/**
+ * Comic-style button: ink outline, a highlight band and a darker lip underneath that it presses into.
+ * Disabled buttons are flat grey and take no input.
+ */
 export function addButton(parent: Container, rect: Rect, label: string, enabled: boolean, onTap: () => void, fontSize = 13) {
-  const b = new Graphics().roundRect(rect.x, rect.y, rect.w, rect.h, 8).fill(enabled ? buttonColor : 0x5c5650);
+  const c = new Container();
+  c.position.set(rect.x, rect.y);
+  const base = enabled ? buttonColor : 0x5c5650;
+  const lip = new Graphics().roundRect(0, LIP, rect.w, rect.h, 9).fill(shade(base, 0.45)).stroke({ width: 2.5, color: INK });
+  const face = new Container();
+  const g = new Graphics().roundRect(0, 0, rect.w, rect.h, 9).fill(base).stroke({ width: 2.5, color: INK });
+  g.roundRect(5, 3, rect.w - 10, Math.max(3, rect.h * 0.3), 6).fill({ color: 0xffffff, alpha: enabled ? 0.22 : 0.07 });
   const t = makeText(label, 0, 0, fontSize, enabled ? 0xffffff : 0xb5ad9f);
-  t.position.set(rect.x + (rect.w - t.width) / 2, rect.y + (rect.h - t.height) / 2);
+  if (enabled) t.style.stroke = { color: shade(base, 0.6), width: 3 };
+  t.position.set((rect.w - t.width) / 2, (rect.h - t.height) / 2);
+  face.addChild(g, t);
+  c.addChild(lip, face);
   if (enabled) {
-    b.eventMode = "static";
-    b.cursor = "pointer";
-    b.on("pointertap", onTap);
+    c.eventMode = "static";
+    c.cursor = "pointer";
+    c.hitArea = new Rectangle(0, 0, rect.w, rect.h + LIP);
+    const press = (down: boolean) => (face.y = down ? LIP - 1 : 0);
+    c.on("pointerdown", () => press(true));
+    c.on("pointerup", () => press(false));
+    c.on("pointerupoutside", () => press(false));
+    c.on("pointertap", onTap);
+  } else {
+    c.eventMode = "none";
   }
-  parent.addChild(b, t);
+  parent.addChild(c);
+}
+
+/**
+ * Comic-style card: soft drop shadow, body (optionally translucent), ink outline,
+ * and an optional inner accent frame (e.g. green when an order can be delivered).
+ */
+export function drawCard(parent: Container, rect: Rect, color: number, alpha = 1, accent?: number, radius = 12) {
+  const g = new Graphics();
+  g.roundRect(rect.x + 3, rect.y + 4, rect.w, rect.h, radius).fill({ color: 0x000000, alpha: 0.28 });
+  g.roundRect(rect.x, rect.y, rect.w, rect.h, radius).fill({ color, alpha }).stroke({ width: 2.5, color: INK });
+  if (accent !== undefined) g.roundRect(rect.x + 3, rect.y + 3, rect.w - 6, rect.h - 6, radius - 3).stroke({ width: 3, color: accent });
+  g.eventMode = "none";
+  parent.addChild(g);
+  return g;
 }

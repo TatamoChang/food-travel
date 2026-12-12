@@ -30,7 +30,7 @@ export class WarehouseView extends ScrollPanel {
   }
 
   private row(list: Container, y: number, label: string, color: number, itemId?: string) {
-    list.addChild(new Graphics().roundRect(PANEL_X + 12, y, PANEL_W - 24, ROW_H - 6, 8).fill(0x3d3028));
+    list.addChild(new Graphics().roundRect(PANEL_X + 12, y, PANEL_W - 24, ROW_H - 6, 8).fill(0x3d3028).stroke({ width: 2, color: 0x1d1712 }));
     const icon = itemId ? iconSprite(itemId, PANEL_X + 18, y + 5, 32) : null;
     if (icon) list.addChild(icon);
     list.addChild(makeText(label, PANEL_X + (icon ? 56 : 24), y + 12, 14, color));

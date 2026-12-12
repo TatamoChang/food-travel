@@ -411,8 +411,8 @@ export class Game {
     this.coins += order.reward;
     this.randomDelivered++;
     this.checkProgress();
-    this.randomOrders = this.randomOrders.filter((o) => o.id !== orderId);
-    this.refillRandomOrders();
+    // The new order takes the delivered one's slot, so the other cards stay put.
+    this.randomOrders[this.randomOrders.indexOf(order)] = this.newRandomOrder();
     return { ok: true, stageCompleted: false };
   }
 
@@ -579,9 +579,11 @@ export class Game {
     }
   }
 
+  private newRandomOrder(): RandomOrder {
+    return generateRandomOrder(this.nextOrderId++, this.rng, this.unlocked, this.stageIndex, this.unlockedRecipes);
+  }
+
   private refillRandomOrders() {
-    while (this.randomOrders.length < RANDOM_ORDER_SLOTS) {
-      this.randomOrders.push(generateRandomOrder(this.nextOrderId++, this.rng, this.unlocked, this.stageIndex, this.unlockedRecipes));
-    }
+    while (this.randomOrders.length < RANDOM_ORDER_SLOTS) this.randomOrders.push(this.newRandomOrder());
   }
 }

@@ -1,6 +1,6 @@
 import { Container, Graphics, Rectangle, type FederatedPointerEvent, type FederatedWheelEvent } from "pixi.js";
 import { VIEW_H, VIEW_W } from "./layout";
-import { addButton, makeText, type Rect } from "./ui";
+import { addButton, drawCard, makeText, type Rect } from "./ui";
 
 export const PANEL_X = 20;
 export const PANEL_W = VIEW_W - 40;
@@ -67,7 +67,7 @@ export class ScrollPanel {
     c.addChild(backdrop);
     const PANEL_H = panelH();
     const LIST_H = listH();
-    c.addChild(new Graphics().roundRect(PANEL_X, PANEL_Y, PANEL_W, PANEL_H, 14).fill(0x2a2420));
+    drawCard(c, { x: PANEL_X, y: PANEL_Y, w: PANEL_W, h: PANEL_H }, 0x2a2420, 1, undefined, 16);
     c.addChild(makeText(this.title, PANEL_X + 16, PANEL_Y + 12, 20));
     c.addChild(makeText(info, PANEL_X + 16, PANEL_Y + 46, 15, 0xffd27a));
 

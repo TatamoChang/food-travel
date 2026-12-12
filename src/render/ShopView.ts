@@ -2,7 +2,7 @@ import { Graphics, type Text } from "pixi.js";
 import type { Game } from "../core/game";
 import { PRODUCT_CATEGORIES, describeEffect, productCategory, products, purchaseLimit, type ProductCategory } from "../core/shop";
 import { PANEL_W, PANEL_X, ScrollPanel } from "./Panel";
-import { makeText } from "./ui";
+import { INK, makeText } from "./ui";
 
 const ROW_H = 66;
 const TAB_H = 48;
@@ -62,7 +62,7 @@ export class ShopView extends ScrollPanel {
           return;
         }
         // Selected tab: gold, not tappable.
-        list.addChild(new Graphics().roundRect(x, 0, tabW, 38, 8).fill(0xffd27a));
+        list.addChild(new Graphics().roundRect(x, 0, tabW, 38, 9).fill(0xffd27a).stroke({ width: 2.5, color: INK }));
         const t = makeText(c.label, 0, 0, 13, 0x1d1712);
         t.style.fontWeight = "bold";
         t.position.set(x + (tabW - t.width) / 2, (38 - t.height) / 2);
@@ -71,7 +71,7 @@ export class ShopView extends ScrollPanel {
       const shown = products.filter((p) => productCategory(p) === this.tab);
       shown.forEach((p, i) => {
         const y = TAB_H + i * ROW_H;
-        list.addChild(new Graphics().roundRect(PANEL_X + 12, y, PANEL_W - 24, ROW_H - 6, 10).fill(0x3d3028));
+        list.addChild(new Graphics().roundRect(PANEL_X + 12, y, PANEL_W - 24, ROW_H - 6, 10).fill(0x3d3028).stroke({ width: 2, color: 0x1d1712 }));
         const name = makeText(p.name, PANEL_X + 24, y + 8, 15);
         list.addChild(name);
         const missing = this.game.missingRequirement(p.id);

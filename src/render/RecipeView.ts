@@ -59,7 +59,7 @@ export class RecipeView extends ScrollPanel {
     y += this.section(list, y, "合成路線");
     for (const chain of [...chains, ...seasonings]) {
       if (!g.unlocked.includes(chain.id)) continue;
-      list.addChild(new Graphics().roundRect(PANEL_X + 12, y, PANEL_W - 24, CHAIN_ROW_H - 6, 8).fill(0x3d3028));
+      list.addChild(new Graphics().roundRect(PANEL_X + 12, y, PANEL_W - 24, CHAIN_ROW_H - 6, 8).fill(0x3d3028).stroke({ width: 2, color: 0x1d1712 }));
       list.addChild(makeText(chain.name, PANEL_X + 20, y + 4, 12, 0xffd27a));
       const step = (PANEL_W - 40) / chain.stages.length;
       chain.stages.forEach((st, i) => {
@@ -97,7 +97,7 @@ export class RecipeView extends ScrollPanel {
       for (const t of other) {
         const p = taskProgress(t, this.game);
         const done = p.have >= p.need;
-        list.addChild(new Graphics().roundRect(PANEL_X + 12, y, PANEL_W - 24, 46, 8).fill(0x3d3028));
+        list.addChild(new Graphics().roundRect(PANEL_X + 12, y, PANEL_W - 24, 46, 8).fill(0x3d3028).stroke({ width: 2, color: 0x1d1712 }));
         const icon = t.goal.type === "make" ? iconSprite(t.goal.itemId, PANEL_X + 18, y + 7, 32) : null;
         if (icon) list.addChild(icon);
         const reward = t.rewardPrepSlot ? "獎勵：料理台 +1 格" : "";

@@ -445,6 +445,8 @@ describe("Game", () => {
     expect(g.deliverRandom(order.id).ok).toBe(true);
     expect(g.randomOrders).toHaveLength(3);
     expect(g.randomOrders.some((o) => o.id === order.id)).toBe(false);
+    // the replacement sits in the delivered order's slot
+    expect(g.randomOrders[0].id).toBeGreaterThan(order.id);
   });
 
   it("snapshot round-trips", () => {
