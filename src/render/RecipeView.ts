@@ -11,7 +11,7 @@ import { makeText } from "./ui";
 
 const CHAIN_ROW_H = 58;
 const RECIPE_ROW_H = 66;
-const TAB_H = 44;
+const TAB_H = 48;
 const SPECIAL_TIERS: { tier: RecipeTier; label: string; color: number }[] = [
   { tier: "green", label: "🟢 綠色食譜", color: 0x4caf50 },
   { tier: "orange", label: "🟠 橘色食譜", color: 0xf08a24 },
@@ -36,8 +36,8 @@ export class RecipeView extends ScrollPanel {
     const known = specials.filter((r) => g.isRecipeUnlocked(r.result.id)).length;
     this.build(`特別食譜 ${known}/${specials.length}`, (list) => {
       const tabW = (PANEL_W - 32) / 2;
-      this.button(list, { x: PANEL_X + 12, y: 0, w: tabW, h: 32 }, this.tab === "daily" ? "▶ 日常食譜" : "日常食譜", true, () => this.switchTab("daily"));
-      this.button(list, { x: PANEL_X + 20 + tabW, y: 0, w: tabW, h: 32 }, this.tab === "special" ? "▶ 特別食譜" : "特別食譜", true, () => this.switchTab("special"));
+      this.button(list, { x: PANEL_X + 12, y: 0, w: tabW, h: 38 }, this.tab === "daily" ? "▶ 日常食譜" : "日常食譜", true, () => this.switchTab("daily"));
+      this.button(list, { x: PANEL_X + 20 + tabW, y: 0, w: tabW, h: 38 }, this.tab === "special" ? "▶ 特別食譜" : "特別食譜", true, () => this.switchTab("special"));
       return TAB_H + (this.tab === "daily" ? this.drawDaily(list, TAB_H) : this.drawSpecial(list, TAB_H));
     });
   }
@@ -59,7 +59,7 @@ export class RecipeView extends ScrollPanel {
     y += this.section(list, y, "合成路線");
     for (const chain of [...chains, ...seasonings]) {
       if (!g.unlocked.includes(chain.id)) continue;
-      list.addChild(new Graphics().roundRect(PANEL_X + 12, y, PANEL_W - 24, CHAIN_ROW_H - 6, 8).fill(0x3d3028));
+      list.addChild(new Graphics().roundRect(PANEL_X + 12, y, PANEL_W - 24, CHAIN_ROW_H - 6, 8).fill(0x3d3028).stroke({ width: 2, color: 0x1d1712 }));
       list.addChild(makeText(chain.name, PANEL_X + 20, y + 4, 12, 0xffd27a));
       const step = (PANEL_W - 40) / chain.stages.length;
       chain.stages.forEach((st, i) => {
@@ -97,12 +97,12 @@ export class RecipeView extends ScrollPanel {
       for (const t of other) {
         const p = taskProgress(t, this.game);
         const done = p.have >= p.need;
-        list.addChild(new Graphics().roundRect(PANEL_X + 12, y, PANEL_W - 24, 46, 8).fill(0x3d3028));
+        list.addChild(new Graphics().roundRect(PANEL_X + 12, y, PANEL_W - 24, 46, 8).fill(0x3d3028).stroke({ width: 2, color: 0x1d1712 }));
         const icon = t.goal.type === "make" ? iconSprite(t.goal.itemId, PANEL_X + 18, y + 7, 32) : null;
         if (icon) list.addChild(icon);
         const reward = t.rewardPrepSlot ? "獎勵：料理台 +1 格" : "";
         list.addChild(makeText(describeTask(t, this.game), PANEL_X + 56, y + 6, 12, done ? 0x8fe388 : 0xffffff, PANEL_W - 80));
-        list.addChild(makeText(done ? `已完成・${reward}` : reward, PANEL_X + 56, y + 26, 11, done ? 0x8fe388 : 0xe8a05f));
+        list.addChild(makeText(done ? `已完成・${reward}` : reward, PANEL_X + 56, y + 26, 12, done ? 0x8fe388 : 0xe8a05f));
         y += 52;
       }
     }
@@ -140,8 +140,8 @@ export class RecipeView extends ScrollPanel {
     list.addChild(makeText("+", x + 29, y + 10, 14, 0xd8cbb8), makeText("→", x + 70, y + 10, 14, 0xd8cbb8));
     list.addChild(makeText(unlocked ? r.result.name : `？ ${r.result.name}`, x + 128, y + 6, 14, unlocked ? 0xffffff : 0xb8ad9c, PANEL_W - 160));
     const sub = `${getItem(r.seasoning)!.name} + ${getItem(r.dish)!.name}`;
-    list.addChild(makeText(sub, x + 128, y + 26, 10, 0x9a8f80, PANEL_W - 160));
-    list.addChild(makeText(status, x, y + 40, 11, unlocked ? 0x8fe388 : 0xe8a05f, PANEL_W - 44));
+    list.addChild(makeText(sub, x + 128, y + 26, 12, 0xa89f90, PANEL_W - 160));
+    list.addChild(makeText(status, x, y + 43, 12, unlocked ? 0x8fe388 : 0xe8a05f, PANEL_W - 44));
     return RECIPE_ROW_H;
   }
 }

@@ -4,28 +4,45 @@ import { Game, STATIONS, STATION_SLOTS, type StationId, type TapResult } from ".
 import { story, type Requirement } from "../core/orders";
 import { getItem, itemLabel, recipeFor, type RecipeTier } from "../core/registry";
 import { STATION_NAMES } from "../core/shop";
-import { VIEW_H, VIEW_W } from "./layout";
+import {
+  BOARD_X,
+  BOARD_Y,
+  CELL,
+  GRID_Y,
+  STORY_CARD,
+  VIEW_H,
+  VIEW_W,
+  fitViewHeight,
+  navRect,
+  randomCardRect,
+} from "./layout";
 import { ShopView } from "./ShopView";
 import { RecipeView } from "./RecipeView";
 import { WarehouseView } from "./WarehouseView";
 import { backdropSprite, iconSprite } from "./icons";
+import { SettingsView } from "./SettingsView";
 import { ThemeView } from "./ThemeView";
 import { TutorialView } from "./TutorialView";
 import { getTheme, loadThemeId, saveThemeId, type Theme } from "./themes";
 import { prepSlotHint } from "./slotHint";
-import { addButton, makeText, setButtonColor, type Rect } from "./ui";
+import { Fx, ease } from "./fx";
+import { INK, addButton, drawCard, fitText, makeText, setButtonColor, type Rect } from "./ui";
 
-const CELL = 56;
-const BOARD_X = (VIEW_W - COLS * CELL) / 2;
-/** Top of the station row; the normal grid starts one cell below. */
-const BOARD_Y = 266;
-const GRID_Y = BOARD_Y + CELL;
 const DRAG_THRESHOLD = 6;
-/** Icon size on random order cards. */
+/** Icon size and row height on random order cards. */
 const ICON_SMALL = 26;
+const REQ_ROW_H = 30;
 /** Icon size and column width on the story card. */
 const STORY_ICON = 32;
-const STORY_COL = 50;
+const STORY_COL = 48;
+/** Highlight of an order that can be delivered now, and the badge on items an order needs. */
+const READY = 0x8fe388;
+const NEEDED_BADGE = 0x3fa34d;
+/** Centres of the energy and coin pills, where collected drops fly to. */
+const ENERGY_PILL = { x: 79, y: 23 };
+const COIN_PILL = { x: 206, y: 23 };
+/** How often a final-tier or special dish on the board twinkles. */
+const TWINKLE_MS = 700;
 const TOAST_MS = 2500;
 /** Toasts with a button stay longer so there is time to tap it. */
 const ACTION_TOAST_MS = 4000;
@@ -64,11 +81,14 @@ export class GameView {
   /** Theme illustration behind everything. */
   private readonly backdrop = new Container();
   private readonly layer = new Container();
-  private readonly hud: Text;
+  /** Energy and coin pills; their text changes every frame. */
+  private readonly hudEnergy: Text;
+  private readonly hudCoins: Text;
   private readonly shop: ShopView;
   private readonly warehouse: WarehouseView;
   private readonly recipes: RecipeView;
   private readonly themes: ThemeView;
+  private readonly settings: SettingsView;
   private readonly tutorial: TutorialView;
   private theme: Theme = getTheme(loadThemeId());
   private readonly toast = new Container();
@@ -76,6 +96,10 @@ export class GameView {
   private toastKey: string | null = null;
   private readonly toastQueue: Toast[] = [];
   private drag: Drag | null = null;
+  private readonly fx: Fx;
+  /** Board cell -> its item node from the last render, for animating what just changed. */
+  private cellNodes = new Map<number, Container>();
+  private nextTwinkle = 0;
 
   constructor(
     private readonly app: Application,
@@ -83,10 +107,18 @@ export class GameView {
     private readonly onChange: () => void,
   ) {
     this.root.addChild(this.backdrop, this.layer);
-    // Two short lines (energy, coins) leave room for the four HUD buttons.
-    this.hud = makeText("", 10, 3, 12);
-    this.hud.style.stroke = { color: 0x1d1712, width: 3 };
-    this.root.addChild(this.hud);
+    const pill = (x: number, w: number) =>
+      new Graphics().roundRect(x, 6, w, 34, 17).fill({ color: 0x000000, alpha: 0.55 }).stroke({ width: 2.5, color: INK });
+    this.hudEnergy = makeText("", 22, 13, 15);
+    this.hudCoins = makeText("", 160, 13, 15);
+    for (const t of [this.hudEnergy, this.hudCoins]) t.style.stroke = { color: 0x1d1712, width: 3 };
+    this.root.addChild(pill(10, 138), pill(154, 104), this.hudEnergy, this.hudCoins);
+    // Pulses scale the pill labels around their centre.
+    for (const t of [this.hudEnergy, this.hudCoins]) t.anchor.set(0.5);
+    this.hudEnergy.position.set(ENERGY_PILL.x, ENERGY_PILL.y);
+    this.hudCoins.position.set(COIN_PILL.x, COIN_PILL.y);
+    this.fx = new Fx(app.ticker);
+    this.root.addChild(this.fx.layer);
     // Panel actions can change the stations and board, so redraw before saving.
     const changed = () => {
       this.render();
@@ -97,8 +129,20 @@ export class GameView {
     this.recipes = new RecipeView(game);
     this.themes = new ThemeView(game, (id) => this.applyTheme(id), changed);
     this.tutorial = new TutorialView(() => this.theme.accent);
+    this.settings = new SettingsView([
+      { label: "❓ 說明", description: "從頭重看畫面說明", run: () => this.tutorial.replay() },
+      { label: "🎨 主題", description: "購買與切換畫面主題", run: () => this.themes.open(this.theme.id) },
+    ]);
     this.toast.eventMode = "none";
-    this.root.addChild(this.shop.container, this.warehouse.container, this.recipes.container, this.themes.container, this.toast, this.tutorial.container);
+    this.root.addChild(
+      this.shop.container,
+      this.warehouse.container,
+      this.recipes.container,
+      this.themes.container,
+      this.settings.container,
+      this.toast,
+      this.tutorial.container,
+    );
     app.stage.addChild(this.root);
 
     app.stage.eventMode = "static";
@@ -120,16 +164,30 @@ export class GameView {
     saveThemeId(this.theme.id);
     setButtonColor(this.theme.button);
     this.app.renderer.background.color = this.theme.background;
-    this.backdrop.removeChildren().forEach((c) => c.destroy());
-    const art = backdropSprite(this.theme.id);
-    if (art) this.backdrop.addChild(art);
+    this.drawBackdrop();
     this.render();
   }
 
+  /** Theme art (drawn for 360x720) scaled to cover the current view height, centred horizontally. */
+  private drawBackdrop() {
+    this.backdrop.removeChildren().forEach((c) => c.destroy());
+    const scale = VIEW_H / 720;
+    const art = backdropSprite(this.theme.id, (VIEW_W - VIEW_W * scale) / 2, 0, scale);
+    if (art) this.backdrop.addChild(art);
+  }
+
+  /** Scale the view to the window; on a taller or shorter screen the view height changes and everything is redrawn. */
   private fit() {
-    const s = Math.min(this.app.screen.width / VIEW_W, this.app.screen.height / VIEW_H);
+    const { width, height } = this.app.screen;
+    const before = VIEW_H;
+    fitViewHeight(width, height);
+    const s = Math.min(width / VIEW_W, height / VIEW_H);
     this.root.scale.set(s);
-    this.root.position.set((this.app.screen.width - VIEW_W * s) / 2, (this.app.screen.height - VIEW_H * s) / 2);
+    this.root.position.set((width - VIEW_W * s) / 2, (height - VIEW_H * s) / 2);
+    if (VIEW_H !== before) {
+      this.drawBackdrop();
+      this.render();
+    }
   }
 
   private updateHud() {
@@ -138,8 +196,13 @@ export class GameView {
     const now = Date.now();
     const e = this.game.energy;
     const next = e.msToNext(now);
-    const timer = next > 0 ? ` ${Math.ceil(next / 1000)}s` : "";
-    this.hud.text = `⚡${e.value}/${e.max}${timer}\n🪙${this.game.coins}`;
+    const timer = next > 0 ? ` ${this.game.activeCharge ? "🔌" : ""}${Math.ceil(next / 1000)}s` : "";
+    this.hudEnergy.text = `⚡${e.value}/${e.max}${timer}`;
+    this.hudCoins.text = `🪙${this.game.coins}`;
+    if (now >= this.nextTwinkle) {
+      this.nextTwinkle = now + TWINKLE_MS;
+      this.twinkleOne();
+    }
     this.updateToast(now);
   }
 
@@ -163,9 +226,10 @@ export class GameView {
     const w = t.width + 28 + (next.action ? btnW + 8 : 0);
     const h = Math.max(t.height + 20, next.action ? 44 : 0);
     const x = (VIEW_W - w) / 2;
-    const y = BOARD_Y + 110;
+    const y = GRID_Y + 54;
     t.position.set(x + 14, y + (h - t.height) / 2);
-    this.toast.addChild(new Graphics().roundRect(x, y, w, h, 12).fill({ color: 0x000000, alpha: 0.85 }).stroke({ width: 2, color: this.theme.accent }), t);
+    drawCard(this.toast, { x, y, w, h }, 0x1d1712, 0.92, this.theme.accent);
+    this.toast.addChild(t);
     // Only a toast with a button takes input; plain ones let taps through to the board.
     this.toast.eventMode = next.action ? "passive" : "none";
     if (next.action) {
@@ -187,7 +251,7 @@ export class GameView {
     } else if (result.reason === "no-energy") {
       const secs = Math.ceil(this.game.energy.msToNext(Date.now()) / 1000);
       const wait = secs > 0 ? `，${secs} 秒後 +1` : "";
-      this.notify({ text: `⚡ 電力不足${wait}`, key: "no-energy", action: { label: "🛒 買電力", run: () => this.shop.open() } });
+      this.notify({ text: `⚡ 電力不足${wait}`, key: "no-energy", action: { label: "🛒 買電力", run: () => this.shop.open("energy") } });
     }
   }
 
@@ -208,94 +272,105 @@ export class GameView {
 
   render() {
     this.layer.removeChildren().forEach((c) => c.destroy({ children: true }));
-    this.drawHudButtons();
+    this.drawTopButtons();
     this.drawOrders();
     this.drawStations();
     this.drawBoard();
+    this.drawNav();
     this.updateHud();
   }
 
-  /** Requirement lines: icon, name over "tier have/need", green when the board covers it. */
-  private drawRequirements(reqs: readonly Requirement[], x: number, y: number, colW: number, perRow: number, lineH: number) {
+  /** Random-order requirement rows: icon, then the name (shortened to fit) over "tier have/need". */
+  private drawRequirements(reqs: readonly Requirement[], x: number, y: number, w: number) {
     reqs.forEach((r, i) => {
       const info = getItem(r.itemId)!;
       const have = this.game.board.count(r.itemId);
-      const col = i % perRow;
-      const row = Math.floor(i / perRow);
-      // Name on its own line so long special-dish names fit; tier label goes with the count.
-      const label = `${info.name}\n${itemLabel(r.itemId)} ${Math.min(have, r.count)}/${r.count}`;
-      const ix = x + col * colW;
-      const iy = y + row * lineH;
-      const icon = iconSprite(r.itemId, ix, iy + 2, ICON_SMALL);
+      const iy = y + i * REQ_ROW_H;
+      const icon = iconSprite(r.itemId, x, iy + 1, ICON_SMALL);
       if (icon) this.layer.addChild(icon);
-      const tx = icon ? ix + ICON_SMALL + 2 : ix;
-      this.layer.addChild(makeText(label, tx, iy, 10, have >= r.count ? 0x8fe388 : 0xffffff, colW - (tx - ix) - 2));
+      const tx = x + ICON_SMALL + 3;
+      const color = have >= r.count ? READY : 0xffffff;
+      this.layer.addChild(fitText(info.name, tx, iy - 1, 12, color, x + w - tx));
+      this.layer.addChild(makeText(`${itemLabel(r.itemId)} ${Math.min(have, r.count)}/${r.count}`, tx, iy + 13, 12, color));
     });
   }
 
-  /** Story requirements as icon columns with "label have/need" underneath; tap target-free so the card stays compact. */
+  /** Story requirements as icon columns with "tier have/need" underneath; tap one to see the dish name. */
   private drawStoryRequirements(reqs: readonly Requirement[], x: number, y: number) {
     reqs.forEach((r, i) => {
       const have = this.game.board.count(r.itemId);
       const cx = x + i * STORY_COL;
-      const icon = iconSprite(r.itemId, cx + (STORY_COL - STORY_ICON) / 2 - 4, y, STORY_ICON);
+      const icon = iconSprite(r.itemId, cx + (STORY_COL - STORY_ICON) / 2, y, STORY_ICON);
       if (icon) this.layer.addChild(icon);
-      const t = makeText(`${itemLabel(r.itemId)} ${Math.min(have, r.count)}/${r.count}`, 0, y + STORY_ICON + 2, 10, have >= r.count ? 0x8fe388 : 0xffffff);
-      t.x = cx + (STORY_COL - t.width) / 2 - 4;
-      this.layer.addChild(t);
+      const label = `${itemLabel(r.itemId)} ${Math.min(have, r.count)}/${r.count}`;
+      const t = makeText(label, 0, y + STORY_ICON + 2, 12, have >= r.count ? READY : 0xffffff);
+      t.x = cx + (STORY_COL - t.width) / 2;
+      const hit = new Graphics().rect(cx, y - 2, STORY_COL, STORY_ICON + 20).fill({ color: 0x000000, alpha: 0.001 });
+      hit.eventMode = "static";
+      hit.cursor = "pointer";
+      hit.on("pointertap", () => this.notify({ text: `${getItem(r.itemId)!.name}　${label}` }));
+      this.layer.addChild(hit, t);
     });
   }
 
-  /** Button whose action mutates the game; the board is redrawn and the save hook fires afterwards. */
-  private button(rect: Rect, label: string, enabled: boolean, action: () => void) {
-    addButton(this.layer, rect, label, enabled, () => {
-      action();
-      this.render();
-      this.onChange();
-    });
+  /** Top right: the settings menu (walkthrough, themes). */
+  private drawTopButtons() {
+    addButton(this.layer, { x: VIEW_W - 56, y: 4, w: 44, h: 38 }, "⚙️", true, () => this.settings.open(), 18);
   }
 
-  /** Lives in the rebuilt layer so the warehouse count stays current. */
-  private drawHudButtons() {
+  /** Bottom navigation, within thumb reach; in the rebuilt layer so the warehouse count stays current. */
+  private drawNav() {
+    const r = navRect();
+    const gap = 8;
+    const w = (r.w - gap * 2) / 3;
     const n = this.game.warehouse.length;
-    addButton(this.layer, { x: VIEW_W - 250, y: 6, w: 30, h: 28 }, "❓", true, () => this.tutorial.replay());
-    addButton(this.layer, { x: VIEW_W - 216, y: 6, w: 30, h: 28 }, "🎨", true, () => this.themes.open(this.theme.id));
-    addButton(this.layer, { x: VIEW_W - 182, y: 6, w: 56, h: 28 }, "📖食譜", true, () => this.recipes.open());
-    addButton(this.layer, { x: VIEW_W - 122, y: 6, w: 56, h: 28 }, n > 0 ? `📦倉庫${n}` : "📦倉庫", true, () => this.warehouse.open());
-    addButton(this.layer, { x: VIEW_W - 62, y: 6, w: 56, h: 28 }, "🛒商店", true, () => this.shop.open());
+    const items: [string, () => void][] = [
+      ["📖 食譜", () => this.recipes.open()],
+      [n > 0 ? `📦 倉庫 ${n}` : "📦 倉庫", () => this.warehouse.open()],
+      ["🛒 商店", () => this.shop.open()],
+    ];
+    items.forEach(([label, open], i) => addButton(this.layer, { x: r.x + i * (w + gap), y: r.y, w, h: r.h }, label, true, open, 15));
   }
 
   private drawOrders() {
     const g = this.game;
     const stage = g.currentStage;
 
-    const storyRect: Rect = { x: 12, y: 40, w: VIEW_W - 24, h: 86 };
+    const sc = STORY_CARD;
     const boss = !!stage?.boss;
     const t = this.theme;
-    const card = new Graphics()
-      .roundRect(storyRect.x, storyRect.y, storyRect.w, storyRect.h, 10)
-      .fill({ color: boss ? 0x4a2020 : t.storyCard, alpha: t.cardAlpha });
-    if (boss) card.stroke({ width: 3, color: 0xe0483a });
-    this.layer.addChild(card);
+    const storyReady = g.canDeliverStory();
+    // A deliverable order lights up green; otherwise a boss keeps its red frame.
+    drawCard(this.layer, sc, boss ? 0x4a2020 : t.storyCard, t.cardAlpha, storyReady ? READY : boss ? 0xe0483a : undefined);
     if (stage) {
       const head = `${boss ? "👑 BOSS　" : ""}第 ${g.stageIndex + 1}/${story.stages.length} 關　${stage.title}${stage.rewardShard ? "　🧩+1" : ""}`;
-      this.layer.addChild(makeText(head, 22, 46, 13, boss ? 0xff8a7a : t.accent));
-      this.drawStoryRequirements(stage.requirements, 22, 66);
-      this.button({ x: 276, y: 68, w: 62, h: 32 }, "交付", g.canDeliverStory(), () => g.deliverStory());
-      const reward = makeText(`🪙${stage.reward} ⚡${stage.rewardEnergy}`, 0, 104, 10, 0xd8cbb8);
-      reward.x = 307 - reward.width / 2;
+      this.layer.addChild(makeText(head, sc.x + 10, sc.y + 8, 14, boss ? 0xff8a7a : t.accent));
+      this.drawStoryRequirements(stage.requirements, sc.x + 8, sc.y + 30);
+      const bx = sc.x + sc.w - 10 - 70;
+      this.deliverButton({ x: bx, y: sc.y + 26, w: 70, h: 40 }, "交付", storyReady, stage.requirements, sc, () => g.deliverStory());
+      const reward = makeText(`🪙${stage.reward} ⚡${stage.rewardEnergy}`, 0, sc.y + 71, 12, 0xd8cbb8);
+      reward.x = bx + 35 - reward.width / 2;
       this.layer.addChild(reward);
     } else {
-      this.layer.addChild(makeText("🎉 劇情全部完成！", 22, 70, 16, t.accent));
+      this.layer.addChild(makeText("🎉 劇情全部完成！", sc.x + 10, sc.y + 34, 16, t.accent));
     }
 
     g.randomOrders.forEach((o, i) => {
-      const rect: Rect = { x: 12 + i * 118, y: 134, w: 112, h: 120 };
-      this.layer.addChild(new Graphics().roundRect(rect.x, rect.y, rect.w, rect.h, 10).fill({ color: t.randomCard, alpha: t.cardAlpha }));
-      this.layer.addChild(makeText("隨機訂單", rect.x + 8, rect.y + 5, 11, t.subtle));
-      this.drawRequirements(o.requirements, rect.x + 8, rect.y + 22, 100, 1, 32);
-      this.button({ x: rect.x + 8, y: rect.y + 90, w: rect.w - 16, h: 24 }, `交付 🪙${o.reward}`, g.canDeliverRandom(o.id), () => g.deliverRandom(o.id));
+      const rect = randomCardRect(i);
+      const ready = g.canDeliverRandom(o.id);
+      drawCard(this.layer, rect, t.randomCard, t.cardAlpha, ready ? READY : undefined);
+      this.layer.addChild(makeText("隨機訂單", rect.x + 8, rect.y + 5, 12, t.subtle));
+      this.drawRequirements(o.requirements, rect.x + 6, rect.y + 25, rect.w - 10);
+      this.deliverButton({ x: rect.x + 6, y: rect.y + rect.h - 40, w: rect.w - 12, h: 32 }, `交付 🪙${o.reward}`, ready, o.requirements, rect, () =>
+        g.deliverRandom(o.id),
+      );
     });
+  }
+
+  /** Items some order (story or random) still asks for, to badge on the board. */
+  private neededItems(): Set<string> {
+    const reqs = [...(this.game.currentStage?.requirements ?? []), ...this.game.randomOrders.flatMap((o) => o.requirements)];
+    return new Set(reqs.map((r) => r.itemId));
   }
 
   /** Top row: prep station (left 5) and seasoning area (right 1). Tap a generator to produce; empty slots open the warehouse. */
@@ -305,19 +380,15 @@ export class GameView {
       const first = this.slotRect(station, 0);
       const t = this.theme;
       const color = station === "prep" ? t.prepFrame : t.spiceFrame;
-      this.layer.addChild(
-        new Graphics()
-          .roundRect(first.x, first.y, CELL * STATION_SLOTS[station], CELL, 8)
-          .fill({ color: t.cell, alpha: Math.min(1, t.cellAlpha + 0.2) })
-          .stroke({ width: 2, color }),
-      );
+      const frame = { x: first.x, y: first.y, w: CELL * STATION_SLOTS[station], h: CELL };
+      drawCard(this.layer, frame, t.cell, Math.min(1, t.cellAlpha + 0.2), color, 10);
       for (let slot = 0; slot < STATION_SLOTS[station]; slot++) {
         const r = this.slotRect(station, slot);
         const id = g.stations[station][slot];
         if (slot >= g.slotsOpen[station]) {
           const hint = prepSlotHint(g, slot);
           this.slotHint(r, hint.short, () => {
-            if (g.lockedSlotSource(slot)?.kind === "shop") this.shop.open();
+            if (g.lockedSlotSource(slot)?.kind === "shop") this.shop.open("expand");
             else g.notices.push(prepSlotHint(g, slot).long);
           });
         } else if (!id) {
@@ -329,9 +400,11 @@ export class GameView {
           node.cursor = "pointer";
           node.on("pointertap", () => {
             if (this.drag) return;
-            this.explainTap(g.tapStation(station, slot));
+            const result = g.tapStation(station, slot);
+            this.explainTap(result);
             this.render();
             this.onChange();
+            if (result.ok) this.animateSpawn(result.spawnedAt, r);
           });
           this.layer.addChild(node);
         }
@@ -344,7 +417,7 @@ export class GameView {
     hit.eventMode = "static";
     hit.cursor = "pointer";
     hit.on("pointertap", onTap);
-    const t = makeText(label, 0, 0, 10, 0x8a847b);
+    const t = makeText(label, 0, 0, 12, 0xa89f90);
     t.style.align = "center";
     t.position.set(r.x + (r.w - t.width) / 2, r.y + (r.h - t.height) / 2);
     this.layer.addChild(hit, t);
@@ -355,15 +428,25 @@ export class GameView {
       const r = this.cellRect(i);
       this.layer.addChild(new Graphics().roundRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 6).fill({ color: this.theme.cell, alpha: this.theme.cellAlpha }));
     }
+    const needed = this.neededItems();
+    this.cellNodes = new Map();
     this.game.board.cells.forEach((id, i) => {
       if (!id) return;
       const node = this.makeItem(id);
+      if (needed.has(id)) {
+        node.addChild(new Graphics().circle(CELL - 11, CELL - 11, 8).fill(NEEDED_BADGE).stroke({ width: 2, color: 0xffffff }));
+        const check = makeText("✓", 0, 0, 12, 0xffffff);
+        check.style.fontWeight = "bold";
+        check.position.set(CELL - 11 - check.width / 2, CELL - 11 - check.height / 2);
+        node.addChild(check);
+      }
       const r = this.cellRect(i);
       node.position.set(r.x, r.y);
       node.eventMode = "static";
       node.cursor = "pointer";
       node.on("pointerdown", (e) => this.onDown(e, i, node));
       this.layer.addChild(node);
+      this.cellNodes.set(i, node);
     });
   }
 
@@ -384,7 +467,7 @@ export class GameView {
     } else {
       // No icon drawn yet: coloured block with the name.
       const g = new Graphics().roundRect(4, 4, CELL - 8, CELL - 8, 8).fill(color);
-      c.addChild(g, makeText(info.name, 6, 24, 10, 0x1f1a17, CELL - 12));
+      c.addChild(g, makeText(info.name, 6, 24, 12, 0x1f1a17, CELL - 12));
     }
     if (info.kind !== "generator") {
       const lt = makeText(itemLabel(id), 4, 2, 12, 0xffffff);
@@ -401,6 +484,7 @@ export class GameView {
 
   private onDown(e: FederatedPointerEvent, from: number, node: Container) {
     if (this.drag) return;
+    centrePivot(node);
     const p = this.local(e);
     this.drag = { from, node, startX: p.x, startY: p.y, offX: p.x - node.x, offY: p.y - node.y, moved: false };
     this.layer.addChild(node);
@@ -411,9 +495,10 @@ export class GameView {
     if (!d) return;
     const p = this.local(e);
     if (!d.moved && Math.hypot(p.x - d.startX, p.y - d.startY) < DRAG_THRESHOLD) return;
+    if (!d.moved) this.fx.tween(d.node, { scale: 1.15 }, 120);
     d.moved = true;
     d.node.position.set(p.x - d.offX, p.y - d.offY);
-    d.node.alpha = 0.85;
+    d.node.alpha = 0.9;
   }
 
   private onUp(e: FederatedPointerEvent) {
@@ -423,15 +508,144 @@ export class GameView {
     const p = this.local(e);
     const g = this.game;
 
+    const before = [...g.board.cells];
+    let after: () => void = () => {};
     if (d.moved) {
       const to = this.cellAt(p.x, p.y);
-      if (to !== null) g.move(d.from, to);
+      const r = to !== null ? g.move(d.from, to) : null;
+      if (r?.type === "merged") after = () => this.animateMerge(to!, r.result, before);
     } else {
       // A tap on a dropped coin or energy item collects it.
+      const id = before[d.from];
       const got = g.collect(d.from);
-      if (got) this.notify({ text: got.kind === "coin" ? `🪙 +${got.amount}` : `⚡ +${got.amount}` });
+      if (got && id) {
+        this.notify({ text: got.kind === "coin" ? `🪙 +${got.amount}` : `⚡ +${got.amount}` });
+        after = () => this.flyToPill(id, this.cellRect(d.from), got.kind === "coin" ? COIN_PILL : ENERGY_PILL);
+      }
     }
     this.render();
     this.onChange();
+    after();
   }
+
+  // ---------- effects (run after render(), on the freshly drawn nodes) ----------
+
+  /** New item flies out of the generator's slot into its cell. */
+  private animateSpawn(cell: number, from: Rect) {
+    const node = this.cellNodes.get(cell);
+    if (!node) return;
+    const r = this.cellRect(cell);
+    centrePivot(node);
+    node.position.set(from.x + CELL / 2, from.y + CELL / 2);
+    node.scale.set(0.4);
+    this.fx.tween(node, { x: r.x + CELL / 2, y: r.y + CELL / 2 }, 280, ease.outCubic);
+    this.fx.tween(node, { scale: 1 }, 320, ease.outBack);
+  }
+
+  /** Merge result bounces with a burst; drops that appeared beside it pop in. */
+  private animateMerge(cell: number, result: string, before: (string | null)[]) {
+    this.pop(cell, 1.45);
+    const c = this.cellRect(cell);
+    const info = getItem(result)!;
+    const big = info.kind === "special" || info.stageIndex >= 4;
+    this.fx.burst(c.x + CELL / 2, c.y + CELL / 2, CHAIN_COLORS[info.chainId] ?? 0xffffff, big ? 18 : 10, big ? 1.5 : 1);
+    this.game.board.cells.forEach((id, i) => {
+      if (id && !before[i] && i !== cell) this.fx.wait(120, () => this.pop(i, 0.2));
+    });
+  }
+
+  /** Scale a board item from `from` back to 1 with an overshoot. */
+  private pop(cell: number, from: number) {
+    const node = this.cellNodes.get(cell);
+    if (!node || node.destroyed) return;
+    centrePivot(node);
+    node.scale.set(from);
+    this.fx.tween(node, { scale: 1 }, 340, ease.outBack);
+  }
+
+  /** Deliver button that animates: the taken dishes fly into the card, then coins fly to the coin pill. */
+  private deliverButton(rect: Rect, label: string, enabled: boolean, reqs: readonly Requirement[], card: Rect, deliver: () => { ok: boolean }) {
+    addButton(this.layer, rect, label, enabled, () => {
+      const taken = this.cellsTakenBy(reqs);
+      const stageBefore = this.game.stageIndex;
+      const boss = !!this.game.currentStage?.boss;
+      if (!deliver().ok) return;
+      this.render();
+      this.onChange();
+      const target = { x: card.x + card.w / 2, y: card.y + card.h / 2 };
+      taken.forEach(({ cell, id }, k) => {
+        const r = this.cellRect(cell);
+        const ghost = iconSprite(id, -(CELL - 8) / 2, -(CELL - 8) / 2, CELL - 8);
+        if (!ghost) return;
+        const holder = new Container();
+        holder.addChild(ghost);
+        holder.position.set(r.x + CELL / 2, r.y + CELL / 2);
+        this.fx.fly(holder, target.x, target.y, 420, k * 60);
+      });
+      const coinsAt = 420 + taken.length * 60;
+      this.fx.wait(coinsAt, () => {
+        this.fx.burst(target.x, target.y, 0xffd34d, 8);
+        for (let k = 0; k < 5; k++) this.flyToPill("coin_1", { x: target.x - CELL / 2, y: target.y - CELL / 2, w: CELL, h: CELL }, COIN_PILL, k * 70, 0.55);
+      });
+      if (this.game.stageIndex > stageBefore) this.celebrate(boss);
+    });
+  }
+
+  /** Cells the board will give up for these requirements (Board.take takes the lowest indices first). */
+  private cellsTakenBy(reqs: readonly Requirement[]): { cell: number; id: string }[] {
+    const out: { cell: number; id: string }[] = [];
+    for (const r of reqs) {
+      let left = r.count;
+      this.game.board.cells.forEach((id, i) => {
+        if (left > 0 && id === r.itemId) {
+          out.push({ cell: i, id });
+          left--;
+        }
+      });
+    }
+    return out;
+  }
+
+  /** An item icon flies from `from` to a HUD pill, which then pulses. */
+  private flyToPill(id: string, from: Rect, pill: { x: number; y: number }, delay = 0, size = 1) {
+    const s = (CELL - 8) * size;
+    const ghost = iconSprite(id, -s / 2, -s / 2, s);
+    if (!ghost) return;
+    const holder = new Container();
+    holder.addChild(ghost);
+    holder.position.set(from.x + from.w / 2, from.y + from.h / 2);
+    this.fx.fly(holder, pill.x, pill.y, 480, delay, () => {
+      const label = pill === COIN_PILL ? this.hudCoins : this.hudEnergy;
+      label.scale.set(1.3);
+      this.fx.tween(label, { scale: 1 }, 260, ease.outBack);
+    });
+  }
+
+  /** Stage cleared: confetti over the story card; a boss adds fireworks across the screen. */
+  private celebrate(boss: boolean) {
+    const sc = STORY_CARD;
+    this.fx.confetti(sc.x, 0, sc.w, boss ? 70 : 36);
+    if (!boss) return;
+    [0, 260, 520, 780].forEach((ms, k) =>
+      this.fx.wait(ms, () => this.fx.burst(60 + ((k * 97) % 240), GRID_Y + 40 + ((k * 131) % 260), [0xe0483a, 0xffd34d, 0x5cc8f0, 0x8fe388][k], 22, 2)),
+    );
+  }
+
+  /** A random final-tier (E) or special dish on the board gets a little star. */
+  private twinkleOne() {
+    const shiny = this.game.board.cells.flatMap((id, i) => {
+      const info = id ? getItem(id) : undefined;
+      return info && info.category === "dish" && (info.kind === "special" || info.stageIndex >= 4) ? [i] : [];
+    });
+    if (shiny.length === 0) return;
+    const r = this.cellRect(shiny[Math.floor(Math.random() * shiny.length)]);
+    this.fx.twinkle(r.x + 8 + Math.random() * (CELL - 16), r.y + 8 + Math.random() * (CELL - 16));
+  }
+}
+
+/** Move a node's pivot to its centre (keeping it in place) so it scales around the middle. Items are CELL x CELL. */
+function centrePivot(node: Container) {
+  if (node.pivot.x !== 0) return;
+  node.pivot.set(CELL / 2, CELL / 2);
+  node.position.set(node.x + CELL / 2, node.y + CELL / 2);
 }
