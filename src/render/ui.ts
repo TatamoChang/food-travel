@@ -25,16 +25,24 @@ export function makeText(str: string, x: number, y: number, size: number, fill =
   return t;
 }
 
-/** Fill of enabled buttons; the active theme sets it. */
-let buttonColor = 0x3f9d4f;
-/** Disabled button fill and label; light themes use a pale grey. */
-let buttonOff = 0x5c5650;
-let buttonOffText = 0xb5ad9f;
+/** Button look; the active theme sets it. */
+export interface ButtonStyle {
+  /** Fill of enabled buttons. */
+  color: number;
+  /** Disabled button fill and label; light themes use a pale grey. */
+  off: number;
+  offText: number;
+  /** Outline colour and width (dark themes: comic ink; light themes: a thinner warm brown). */
+  outline: number;
+  outlineWidth: number;
+  /** Glossy face: lighter upper half and a bright highlight, like the item icons. */
+  glossy: boolean;
+}
 
-export function setButtonColor(color: number, off = 0x5c5650, offText = 0xb5ad9f) {
-  buttonColor = color;
-  buttonOff = off;
-  buttonOffText = offText;
+let buttonStyle: ButtonStyle = { color: 0x3f9d4f, off: 0x5c5650, offText: 0xb5ad9f, outline: 0x1d1712, outlineWidth: 2.5, glossy: false };
+
+export function setButtonStyle(style: ButtonStyle) {
+  buttonStyle = style;
 }
 
 /** Comic-style outline colour, shared with the item icons. */
@@ -43,6 +51,12 @@ export const INK = 0x1d1712;
 const LIP = 3;
 
 /** `color` darkened towards black by `f` (0 = unchanged, 1 = black). */
+/** `color` lightened towards white by `f` (0 = unchanged, 1 = white). */
+export function tint(color: number, f: number): number {
+  const ch = (v: number) => Math.round(v + (255 - v) * f);
+  return (ch((color >> 16) & 0xff) << 16) | (ch((color >> 8) & 0xff) << 8) | ch(color & 0xff);
+}
+
 export function shade(color: number, f: number): number {
   const k = 1 - f;
   const r = Math.round(((color >> 16) & 0xff) * k);
@@ -58,13 +72,22 @@ export function shade(color: number, f: number): number {
 export function addButton(parent: Container, rect: Rect, label: string, enabled: boolean, onTap: () => void, fontSize = 13) {
   const c = new Container();
   c.position.set(rect.x, rect.y);
-  const base = enabled ? buttonColor : buttonOff;
-  const lip = new Graphics().roundRect(0, LIP, rect.w, rect.h, 9).fill(shade(base, 0.45)).stroke({ width: 2.5, color: INK });
+  const st = buttonStyle;
+  const base = enabled ? st.color : st.off;
+  const stroke = { width: st.outlineWidth, color: st.outline };
+  const lip = new Graphics().roundRect(0, LIP, rect.w, rect.h, 9).fill(shade(base, st.glossy ? 0.3 : 0.45)).stroke(stroke);
   const face = new Container();
-  const g = new Graphics().roundRect(0, 0, rect.w, rect.h, 9).fill(base).stroke({ width: 2.5, color: INK });
-  g.roundRect(5, 3, rect.w - 10, Math.max(3, rect.h * 0.3), 6).fill({ color: 0xffffff, alpha: enabled ? 0.22 : 0.07 });
-  const t = makeText(label, 0, 0, fontSize, enabled ? 0xffffff : buttonOffText);
-  if (enabled) t.style.stroke = { color: shade(base, 0.6), width: 3 };
+  const g = new Graphics().roundRect(0, 0, rect.w, rect.h, 9).fill(base);
+  if (st.glossy) {
+    // Lighter upper half, then a soft white shine near the top edge.
+    g.roundRect(0, 0, rect.w, rect.h * 0.55, 9).fill(tint(base, enabled ? 0.22 : 0.15));
+    g.roundRect(6, 3, rect.w - 12, Math.max(3, rect.h * 0.22), 6).fill({ color: 0xffffff, alpha: enabled ? 0.45 : 0.25 });
+  } else {
+    g.roundRect(5, 3, rect.w - 10, Math.max(3, rect.h * 0.3), 6).fill({ color: 0xffffff, alpha: enabled ? 0.22 : 0.07 });
+  }
+  g.roundRect(0, 0, rect.w, rect.h, 9).stroke(stroke);
+  const t = makeText(label, 0, 0, fontSize, enabled ? 0xffffff : st.offText);
+  if (enabled) t.style.stroke = { color: shade(base, st.glossy ? 0.4 : 0.6), width: 3 };
   t.position.set((rect.w - t.width) / 2, (rect.h - t.height) / 2);
   face.addChild(g, t);
   c.addChild(lip, face);
@@ -87,10 +110,10 @@ export function addButton(parent: Container, rect: Rect, label: string, enabled:
  * Comic-style card: soft drop shadow, body (optionally translucent), ink outline,
  * and an optional inner accent frame (e.g. green when an order can be delivered).
  */
-export function drawCard(parent: Container, rect: Rect, color: number, alpha = 1, accent?: number, radius = 12) {
+export function drawCard(parent: Container, rect: Rect, color: number, alpha = 1, accent?: number, radius = 12, outline = INK) {
   const g = new Graphics();
-  g.roundRect(rect.x + 3, rect.y + 4, rect.w, rect.h, radius).fill({ color: 0x000000, alpha: 0.28 });
-  g.roundRect(rect.x, rect.y, rect.w, rect.h, radius).fill({ color, alpha }).stroke({ width: 2.5, color: INK });
+  g.roundRect(rect.x + 3, rect.y + 4, rect.w, rect.h, radius).fill({ color: 0x000000, alpha: outline === INK ? 0.28 : 0.14 });
+  g.roundRect(rect.x, rect.y, rect.w, rect.h, radius).fill({ color, alpha }).stroke({ width: outline === INK ? 2.5 : 2, color: outline });
   if (accent !== undefined) g.roundRect(rect.x + 3, rect.y + 3, rect.w - 6, rect.h - 6, radius - 3).stroke({ width: 3, color: accent });
   g.eventMode = "none";
   parent.addChild(g);

@@ -34,6 +34,13 @@ export interface Theme {
   /** Disabled button fill and label. */
   buttonOff?: number;
   buttonOffText?: number;
+  /** Outline of buttons and cards; omit for the comic ink outline. */
+  outline?: number;
+  /** HUD pill fill and text; omit for translucent black pills with white text. */
+  pill?: number;
+  pillText?: number;
+  /** Glossy buttons (lighter top half and shine) to match the painted icons. */
+  glossyButtons?: boolean;
 }
 
 /** Text colours shared by the dark themes. */
@@ -136,6 +143,10 @@ export const THEMES: readonly Theme[] = [
     generatorTile: 0xfff6e2,
     buttonOff: 0xd9ccb8,
     buttonOffText: 0x8f7f6a,
+    outline: 0x8a5a2a,
+    glossyButtons: true,
+    pill: 0xfffaf0,
+    pillText: 0x5a3a22,
     cellAlpha: 1,
     storyCard: 0xfffaf0,
     randomCard: 0xffffff,
