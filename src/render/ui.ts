@@ -83,7 +83,7 @@ function buttonLabel(label: string, fontSize: number, enabled: boolean, base: nu
     if (emoji) {
       if (!enabled) t.alpha = 0.55;
       if (st.glossy && x === 0) {
-        const r = fontSize * 0.95;
+        const r = t.width / 2 + 3;
         row.addChild(new Graphics().circle(t.width / 2, t.height / 2, r).fill({ color: 0xfffaf0, alpha: enabled ? 0.9 : 0.5 }));
         x += r - t.width / 2 + 2;
       }
