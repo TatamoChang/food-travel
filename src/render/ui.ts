@@ -27,9 +27,14 @@ export function makeText(str: string, x: number, y: number, size: number, fill =
 
 /** Fill of enabled buttons; the active theme sets it. */
 let buttonColor = 0x3f9d4f;
+/** Disabled button fill and label; light themes use a pale grey. */
+let buttonOff = 0x5c5650;
+let buttonOffText = 0xb5ad9f;
 
-export function setButtonColor(color: number) {
+export function setButtonColor(color: number, off = 0x5c5650, offText = 0xb5ad9f) {
   buttonColor = color;
+  buttonOff = off;
+  buttonOffText = offText;
 }
 
 /** Comic-style outline colour, shared with the item icons. */
@@ -53,12 +58,12 @@ export function shade(color: number, f: number): number {
 export function addButton(parent: Container, rect: Rect, label: string, enabled: boolean, onTap: () => void, fontSize = 13) {
   const c = new Container();
   c.position.set(rect.x, rect.y);
-  const base = enabled ? buttonColor : 0x5c5650;
+  const base = enabled ? buttonColor : buttonOff;
   const lip = new Graphics().roundRect(0, LIP, rect.w, rect.h, 9).fill(shade(base, 0.45)).stroke({ width: 2.5, color: INK });
   const face = new Container();
   const g = new Graphics().roundRect(0, 0, rect.w, rect.h, 9).fill(base).stroke({ width: 2.5, color: INK });
   g.roundRect(5, 3, rect.w - 10, Math.max(3, rect.h * 0.3), 6).fill({ color: 0xffffff, alpha: enabled ? 0.22 : 0.07 });
-  const t = makeText(label, 0, 0, fontSize, enabled ? 0xffffff : 0xb5ad9f);
+  const t = makeText(label, 0, 0, fontSize, enabled ? 0xffffff : buttonOffText);
   if (enabled) t.style.stroke = { color: shade(base, 0.6), width: 3 };
   t.position.set((rect.w - t.width) / 2, (rect.h - t.height) / 2);
   face.addChild(g, t);

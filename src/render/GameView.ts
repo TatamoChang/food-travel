@@ -162,7 +162,7 @@ export class GameView {
   applyTheme(id: string) {
     this.theme = getTheme(this.game.isThemeOwned(id) ? id : "classic");
     saveThemeId(this.theme.id);
-    setButtonColor(this.theme.button);
+    setButtonColor(this.theme.button, this.theme.buttonOff, this.theme.buttonOffText);
     this.app.renderer.background.color = this.theme.background;
     this.drawBackdrop();
     this.render();
@@ -289,7 +289,7 @@ export class GameView {
       const icon = iconSprite(r.itemId, x, iy + 1, ICON_SMALL);
       if (icon) this.layer.addChild(icon);
       const tx = x + ICON_SMALL + 3;
-      const color = have >= r.count ? READY : 0xffffff;
+      const color = have >= r.count ? this.theme.ready : this.theme.text;
       this.layer.addChild(fitText(info.name, tx, iy - 1, 12, color, x + w - tx));
       this.layer.addChild(makeText(`${itemLabel(r.itemId)} ${Math.min(have, r.count)}/${r.count}`, tx, iy + 13, 12, color));
     });
@@ -303,7 +303,7 @@ export class GameView {
       const icon = iconSprite(r.itemId, cx + (STORY_COL - STORY_ICON) / 2, y, STORY_ICON);
       if (icon) this.layer.addChild(icon);
       const label = `${itemLabel(r.itemId)} ${Math.min(have, r.count)}/${r.count}`;
-      const t = makeText(label, 0, y + STORY_ICON + 2, 12, have >= r.count ? READY : 0xffffff);
+      const t = makeText(label, 0, y + STORY_ICON + 2, 12, have >= r.count ? this.theme.ready : this.theme.text);
       t.x = cx + (STORY_COL - t.width) / 2;
       const hit = new Graphics().rect(cx, y - 2, STORY_COL, STORY_ICON + 20).fill({ color: 0x000000, alpha: 0.001 });
       hit.eventMode = "static";
@@ -341,14 +341,14 @@ export class GameView {
     const t = this.theme;
     const storyReady = g.canDeliverStory();
     // A deliverable order lights up green; otherwise a boss keeps its red frame.
-    drawCard(this.layer, sc, boss ? 0x4a2020 : t.storyCard, t.cardAlpha, storyReady ? READY : boss ? 0xe0483a : undefined);
+    drawCard(this.layer, sc, boss ? t.bossCard : t.storyCard, t.cardAlpha, storyReady ? READY : boss ? 0xe0483a : undefined);
     if (stage) {
       const head = `${boss ? "👑 BOSS　" : ""}第 ${g.stageIndex + 1}/${story.stages.length} 關　${stage.title}${stage.rewardShard ? "　🧩+1" : ""}`;
-      this.layer.addChild(makeText(head, sc.x + 10, sc.y + 8, 14, boss ? 0xff8a7a : t.accent));
+      this.layer.addChild(makeText(head, sc.x + 10, sc.y + 8, 14, boss ? t.bossText : t.accent));
       this.drawStoryRequirements(stage.requirements, sc.x + 8, sc.y + 30);
       const bx = sc.x + sc.w - 10 - 70;
       this.deliverButton({ x: bx, y: sc.y + 26, w: 70, h: 40 }, "交付", storyReady, stage.requirements, sc, () => g.deliverStory());
-      const reward = makeText(`🪙${stage.reward} ⚡${stage.rewardEnergy}`, 0, sc.y + 71, 12, 0xd8cbb8);
+      const reward = makeText(`🪙${stage.reward} ⚡${stage.rewardEnergy}`, 0, sc.y + 71, 12, t.muted);
       reward.x = bx + 35 - reward.width / 2;
       this.layer.addChild(reward);
     } else {
@@ -417,16 +417,22 @@ export class GameView {
     hit.eventMode = "static";
     hit.cursor = "pointer";
     hit.on("pointertap", onTap);
-    const t = makeText(label, 0, 0, 12, 0xa89f90);
+    const t = makeText(label, 0, 0, 12, this.theme.muted);
     t.style.align = "center";
     t.position.set(r.x + (r.w - t.width) / 2, r.y + (r.h - t.height) / 2);
     this.layer.addChild(hit, t);
   }
 
   private drawBoard() {
+    if (this.theme.boardFrame !== undefined) {
+      const first = this.cellRect(0);
+      drawCard(this.layer, { x: first.x - 4, y: first.y - 4, w: COLS * CELL + 8, h: ROWS * CELL + 8 }, this.theme.boardFrame, 1, undefined, 12);
+    }
     for (let i = 0; i < COLS * ROWS; i++) {
       const r = this.cellRect(i);
-      this.layer.addChild(new Graphics().roundRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 6).fill({ color: this.theme.cell, alpha: this.theme.cellAlpha }));
+      const { cell, cellAlt, cellAlpha } = this.theme;
+      const color = cellAlt !== undefined && (Math.floor(i / COLS) + (i % COLS)) % 2 === 1 ? cellAlt : cell;
+      this.layer.addChild(new Graphics().roundRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 6).fill({ color, alpha: cellAlpha }));
     }
     const needed = this.neededItems();
     this.cellNodes = new Map();
@@ -457,7 +463,7 @@ export class GameView {
     c.hitArea = new Rectangle(0, 0, CELL, CELL);
     const icon = iconSprite(id, 4, 4, CELL - 8);
     if (info.kind === "generator") {
-      c.addChild(new Graphics().roundRect(3, 3, CELL - 6, CELL - 6, 8).fill(0x1f1a17).stroke({ width: 3, color }));
+      c.addChild(new Graphics().roundRect(3, 3, CELL - 6, CELL - 6, 8).fill(this.theme.generatorTile ?? 0x1f1a17).stroke({ width: 3, color }));
     } else if (info.kind === "special") {
       const tier = recipeFor(id)?.tier ?? "daily";
       c.addChild(new Graphics().roundRect(3, 3, CELL - 6, CELL - 6, 8).stroke({ width: tier === "daily" ? 2 : 3, color: TIER_COLORS[tier], alpha: 0.9 }));
