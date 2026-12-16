@@ -4,15 +4,26 @@ import { makeText } from "./ui";
 
 const ROW_H = 76;
 
-/** Settings menu behind the ⚙️ button: replay the walkthrough, change theme. */
+export interface SettingsItem {
+  label: string;
+  description: string;
+  run: () => void;
+}
+
+/** A menu of rows (description + one button): the ⚙️ settings, and sub-menus such as the button colour. Items are read on each open so they can show the current choice. */
 export class SettingsView extends ScrollPanel {
-  constructor(private readonly items: { label: string; description: string; run: () => void }[]) {
-    super("設定");
+  constructor(
+    title: string,
+    private readonly icon: string,
+    private readonly items: () => SettingsItem[],
+  ) {
+    super(title);
   }
 
   open() {
-    this.build("⚙️", (list) => {
-      this.items.forEach((item, i) => {
+    const items = this.items();
+    this.build(this.icon, (list) => {
+      items.forEach((item, i) => {
         const y = i * ROW_H;
         list.addChild(new Graphics().roundRect(PANEL_X + 12, y, PANEL_W - 24, ROW_H - 8, 10).fill(0x3d3028).stroke({ width: 2, color: 0x1d1712 }));
         list.addChild(makeText(item.description, PANEL_X + 24, y + 10, 13, 0xd8cbb8, PANEL_W - 150));
@@ -21,7 +32,7 @@ export class SettingsView extends ScrollPanel {
           item.run();
         });
       });
-      return this.items.length * ROW_H;
+      return items.length * ROW_H;
     });
   }
 }

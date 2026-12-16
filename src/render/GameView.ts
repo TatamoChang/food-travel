@@ -23,7 +23,7 @@ import { backdropSprite, iconSprite } from "./icons";
 import { SettingsView } from "./SettingsView";
 import { ThemeView } from "./ThemeView";
 import { TutorialView } from "./TutorialView";
-import { getTheme, loadThemeId, saveThemeId, type Theme } from "./themes";
+import { BUTTON_COLORS, buttonColorFor, getTheme, loadButtonColorId, loadThemeId, saveButtonColorId, saveThemeId, type Theme } from "./themes";
 import { prepSlotHint } from "./slotHint";
 import { Fx, ease } from "./fx";
 import { INK, addButton, drawCard, fitText, makeText, setButtonStyle, type Rect } from "./ui";
@@ -91,6 +91,8 @@ export class GameView {
   private readonly recipes: RecipeView;
   private readonly themes: ThemeView;
   private readonly settings: SettingsView;
+  private readonly buttonColors: SettingsView;
+  private buttonColorId = loadButtonColorId();
   private readonly tutorial: TutorialView;
   private theme: Theme = getTheme(loadThemeId());
   private readonly toast = new Container();
@@ -128,9 +130,21 @@ export class GameView {
     this.recipes = new RecipeView(game);
     this.themes = new ThemeView(game, (id) => this.applyTheme(id), changed);
     this.tutorial = new TutorialView(() => this.theme.accent);
-    this.settings = new SettingsView([
+    this.buttonColors = new SettingsView("按鈕顏色", "🔘", () =>
+      BUTTON_COLORS.map((c) => ({
+        label: `${c.swatch} ${c.name}`,
+        description: c.id === this.buttonColorId ? `✔ 目前使用：${c.name}` : c.id === "theme" ? "跟著主題的配色" : `所有按鈕改成${c.name}`,
+        run: () => {
+          this.buttonColorId = c.id;
+          saveButtonColorId(c.id);
+          this.applyTheme(this.theme.id);
+        },
+      })),
+    );
+    this.settings = new SettingsView("設定", "⚙️", () => [
       { label: "❓ 說明", description: "從頭重看畫面說明", run: () => this.tutorial.replay() },
       { label: "🎨 主題", description: "購買與切換畫面主題", run: () => this.themes.open(this.theme.id) },
+      { label: "🔘 按鈕", description: "選擇按鈕顏色", run: () => this.buttonColors.open() },
     ]);
     this.toast.eventMode = "none";
     this.root.addChild(
@@ -139,6 +153,7 @@ export class GameView {
       this.recipes.container,
       this.themes.container,
       this.settings.container,
+      this.buttonColors.container,
       this.toast,
       this.tutorial.container,
     );
@@ -163,7 +178,7 @@ export class GameView {
     saveThemeId(this.theme.id);
     const t = this.theme;
     setButtonStyle({
-      color: t.button,
+      color: buttonColorFor(t, this.buttonColorId),
       off: t.buttonOff ?? 0x5c5650,
       offText: t.buttonOffText ?? 0xb5ad9f,
       outline: t.outline ?? INK,

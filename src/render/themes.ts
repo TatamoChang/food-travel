@@ -153,7 +153,7 @@ export const THEMES: readonly Theme[] = [
     cardAlpha: 0.97,
     accent: 0xe07a1f,
     subtle: 0x3d8ec4,
-    button: 0x4cb84a,
+    button: 0x5cc94a,
     prepFrame: 0xd9a55a,
     spiceFrame: 0x7fbf5a,
     text: 0x5a3a22,
@@ -163,6 +163,38 @@ export const THEMES: readonly Theme[] = [
     bossText: 0xc8382e,
   },
 ];
+
+/** Button colours the player can pick in ⚙️ settings; "theme" keeps each theme's own colour. Per-device, like the theme. */
+export const BUTTON_COLORS: readonly { id: string; name: string; swatch: string; color?: number }[] = [
+  { id: "theme", name: "主題預設", swatch: "🎨" },
+  { id: "green", name: "亮綠", swatch: "🟢", color: 0x5cc94a },
+  { id: "orange", name: "暖橘", swatch: "🟠", color: 0xffa21f },
+  { id: "blue", name: "天藍", swatch: "🔵", color: 0x3fb0e8 },
+];
+
+const BUTTON_KEY = "food_travel_button_color";
+
+/** Button fill for a theme under the chosen button colour (unknown ids fall back to the theme's own). */
+export function buttonColorFor(theme: Theme, choiceId: string): number {
+  return BUTTON_COLORS.find((c) => c.id === choiceId)?.color ?? theme.button;
+}
+
+export function loadButtonColorId(): string {
+  try {
+    const id = localStorage.getItem(BUTTON_KEY) ?? "";
+    return BUTTON_COLORS.some((c) => c.id === id) ? id : "theme";
+  } catch {
+    return "theme";
+  }
+}
+
+export function saveButtonColorId(id: string) {
+  try {
+    localStorage.setItem(BUTTON_KEY, id);
+  } catch {
+    // Storage unavailable; the choice just won't persist.
+  }
+}
 
 const KEY = "food_travel_theme";
 

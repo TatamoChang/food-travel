@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Game, newState } from "../src/core/game";
 import { mulberry32 } from "../src/core/rng";
 import { themeProduct } from "../src/core/shop";
-import { THEMES, getTheme } from "../src/render/themes";
+import { BUTTON_COLORS, THEMES, buttonColorFor, getTheme } from "../src/render/themes";
 
 describe("themes", () => {
   it("offer classic plus Taipei, New York, Paris and Halloween, each with a backdrop", () => {
@@ -44,5 +44,15 @@ describe("theme purchases", () => {
     const g2 = new Game(JSON.parse(JSON.stringify(g.snapshot())), () => 0, mulberry32(1));
     expect(g2.isThemeOwned("paris")).toBe(true);
     expect(g2.isThemeOwned("newyork")).toBe(false);
+  });
+});
+
+describe("button colours", () => {
+  it("offers theme default plus green, orange and blue; theme default keeps the theme's colour", () => {
+    expect(BUTTON_COLORS.map((c) => c.id)).toEqual(["theme", "green", "orange", "blue"]);
+    const beach = getTheme("beach");
+    expect(buttonColorFor(beach, "theme")).toBe(beach.button);
+    expect(buttonColorFor(beach, "nope")).toBe(beach.button);
+    expect(buttonColorFor(getTheme("classic"), "orange")).toBe(0xffa21f);
   });
 });
