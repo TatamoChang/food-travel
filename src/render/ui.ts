@@ -70,7 +70,7 @@ const EMOJI = /(\p{Extended_Pictographic}\uFE0F?)/u;
 
 /**
  * Button label centred in `rect`. Words get an outline in the button's dark shade; emoji are drawn
- * without it so they keep their own colours, and on glossy buttons a leading emoji sits on a pale badge.
+ * without it so they keep their own colours, and a leading emoji sits on a pale badge.
  */
 function buttonLabel(label: string, fontSize: number, enabled: boolean, base: number, rect: Rect): Container {
   const st = buttonStyle;
@@ -82,7 +82,7 @@ function buttonLabel(label: string, fontSize: number, enabled: boolean, base: nu
     const t = makeText(part, x, 0, fontSize, enabled ? 0xffffff : st.offText);
     if (emoji) {
       if (!enabled) t.alpha = 0.55;
-      if (st.glossy && x === 0) {
+      if (x === 0) {
         const r = t.width / 2 + 3;
         row.addChild(new Graphics().circle(t.width / 2, t.height / 2, r).fill({ color: 0xfffaf0, alpha: enabled ? 0.9 : 0.5 }));
         x += r - t.width / 2 + 2;
