@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 import { Game, newState } from "../src/core/game";
 import { mulberry32 } from "../src/core/rng";
 import { themeProduct } from "../src/core/shop";
-import { THEMES, getTheme } from "../src/render/themes";
+import { BUTTON_COLORS, THEMES, buttonColorFor, getTheme } from "../src/render/themes";
 
 describe("themes", () => {
   it("offer classic plus Taipei, New York, Paris and Halloween, each with a backdrop", () => {
-    expect(THEMES.map((t) => t.id)).toEqual(["classic", "taipei", "newyork", "paris", "halloween"]);
+    expect(THEMES.map((t) => t.id)).toEqual(["classic", "taipei", "newyork", "paris", "halloween", "beach"]);
     const backdrops = Object.keys(import.meta.glob("../src/assets/themes/*.svg"));
     for (const t of THEMES.slice(1)) expect(backdrops, t.id).toContain(`../src/assets/themes/${t.id}.svg`);
   });
@@ -18,9 +18,10 @@ describe("themes", () => {
 });
 
 describe("theme purchases", () => {
-  it("classic is free; each city theme is a once-only product for 50 coins", () => {
+  it("classic and beach are free; each city theme is a once-only product for 50 coins", () => {
     expect(themeProduct("classic")).toBeUndefined();
-    for (const t of THEMES.slice(1)) {
+    expect(themeProduct("beach")).toBeUndefined();
+    for (const t of THEMES.filter((t) => t.id !== "classic" && t.id !== "beach")) {
       const p = themeProduct(t.id);
       expect(p?.cost, t.id).toBe(50);
       expect(p?.once, t.id).toBe(true);
@@ -32,6 +33,7 @@ describe("theme purchases", () => {
     s.coins = 120;
     const g = new Game(s, () => 0, mulberry32(1));
     expect(g.isThemeOwned("classic")).toBe(true);
+    expect(g.isThemeOwned("beach")).toBe(true);
     expect(g.isThemeOwned("taipei")).toBe(false);
     expect(g.buy("theme_taipei")).toEqual({ ok: true });
     expect(g.coins).toBe(70);
@@ -42,5 +44,15 @@ describe("theme purchases", () => {
     const g2 = new Game(JSON.parse(JSON.stringify(g.snapshot())), () => 0, mulberry32(1));
     expect(g2.isThemeOwned("paris")).toBe(true);
     expect(g2.isThemeOwned("newyork")).toBe(false);
+  });
+});
+
+describe("button colours", () => {
+  it("offers theme default plus green, orange and blue; theme default keeps the theme's colour", () => {
+    expect(BUTTON_COLORS.map((c) => c.id)).toEqual(["theme", "green", "orange", "blue"]);
+    const beach = getTheme("beach");
+    expect(buttonColorFor(beach, "theme")).toBe(beach.button);
+    expect(buttonColorFor(beach, "nope")).toBe(beach.button);
+    expect(buttonColorFor(getTheme("classic"), "orange")).toBe(0xffa21f);
   });
 });

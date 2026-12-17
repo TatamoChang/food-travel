@@ -23,10 +23,10 @@ import { backdropSprite, iconSprite } from "./icons";
 import { SettingsView } from "./SettingsView";
 import { ThemeView } from "./ThemeView";
 import { TutorialView } from "./TutorialView";
-import { getTheme, loadThemeId, saveThemeId, type Theme } from "./themes";
+import { BUTTON_COLORS, buttonColorFor, getTheme, loadButtonColorId, loadThemeId, saveButtonColorId, saveThemeId, type Theme } from "./themes";
 import { prepSlotHint } from "./slotHint";
 import { Fx, ease } from "./fx";
-import { INK, addButton, drawCard, fitText, makeText, setButtonColor, type Rect } from "./ui";
+import { INK, addButton, drawCard, fitText, makeText, setButtonStyle, type Rect } from "./ui";
 
 const DRAG_THRESHOLD = 6;
 /** Icon size and row height on random order cards. */
@@ -84,11 +84,15 @@ export class GameView {
   /** Energy and coin pills; their text changes every frame. */
   private readonly hudEnergy: Text;
   private readonly hudCoins: Text;
+  /** Pill backgrounds behind the HUD texts; redrawn when the theme changes. */
+  private readonly pills = new Graphics();
   private readonly shop: ShopView;
   private readonly warehouse: WarehouseView;
   private readonly recipes: RecipeView;
   private readonly themes: ThemeView;
   private readonly settings: SettingsView;
+  private readonly buttonColors: SettingsView;
+  private buttonColorId = loadButtonColorId();
   private readonly tutorial: TutorialView;
   private theme: Theme = getTheme(loadThemeId());
   private readonly toast = new Container();
@@ -107,12 +111,9 @@ export class GameView {
     private readonly onChange: () => void,
   ) {
     this.root.addChild(this.backdrop, this.layer);
-    const pill = (x: number, w: number) =>
-      new Graphics().roundRect(x, 6, w, 34, 17).fill({ color: 0x000000, alpha: 0.55 }).stroke({ width: 2.5, color: INK });
     this.hudEnergy = makeText("", 22, 13, 15);
     this.hudCoins = makeText("", 160, 13, 15);
-    for (const t of [this.hudEnergy, this.hudCoins]) t.style.stroke = { color: 0x1d1712, width: 3 };
-    this.root.addChild(pill(10, 138), pill(154, 104), this.hudEnergy, this.hudCoins);
+    this.root.addChild(this.pills, this.hudEnergy, this.hudCoins);
     // Pulses scale the pill labels around their centre.
     for (const t of [this.hudEnergy, this.hudCoins]) t.anchor.set(0.5);
     this.hudEnergy.position.set(ENERGY_PILL.x, ENERGY_PILL.y);
@@ -129,9 +130,21 @@ export class GameView {
     this.recipes = new RecipeView(game);
     this.themes = new ThemeView(game, (id) => this.applyTheme(id), changed);
     this.tutorial = new TutorialView(() => this.theme.accent);
-    this.settings = new SettingsView([
+    this.buttonColors = new SettingsView("按鈕顏色", "🔘", () =>
+      BUTTON_COLORS.map((c) => ({
+        label: `${c.swatch} ${c.name}`,
+        description: c.id === this.buttonColorId ? `✔ 目前使用：${c.name}` : c.id === "theme" ? "跟著主題的配色" : `所有按鈕改成${c.name}`,
+        run: () => {
+          this.buttonColorId = c.id;
+          saveButtonColorId(c.id);
+          this.applyTheme(this.theme.id);
+        },
+      })),
+    );
+    this.settings = new SettingsView("設定", "⚙️", () => [
       { label: "❓ 說明", description: "從頭重看畫面說明", run: () => this.tutorial.replay() },
       { label: "🎨 主題", description: "購買與切換畫面主題", run: () => this.themes.open(this.theme.id) },
+      { label: "🔘 按鈕", description: "選擇按鈕顏色", run: () => this.buttonColors.open() },
     ]);
     this.toast.eventMode = "none";
     this.root.addChild(
@@ -140,6 +153,7 @@ export class GameView {
       this.recipes.container,
       this.themes.container,
       this.settings.container,
+      this.buttonColors.container,
       this.toast,
       this.tutorial.container,
     );
@@ -162,10 +176,37 @@ export class GameView {
   applyTheme(id: string) {
     this.theme = getTheme(this.game.isThemeOwned(id) ? id : "classic");
     saveThemeId(this.theme.id);
-    setButtonColor(this.theme.button);
+    const t = this.theme;
+    setButtonStyle({
+      color: buttonColorFor(t, this.buttonColorId),
+      off: t.buttonOff ?? 0x5c5650,
+      offText: t.buttonOffText ?? 0xb5ad9f,
+      outline: t.outline ?? INK,
+      outlineWidth: t.outline === undefined ? 2.5 : 2,
+      glossy: !!t.glossyButtons,
+    });
+    this.drawPills();
     this.app.renderer.background.color = this.theme.background;
     this.drawBackdrop();
     this.render();
+  }
+
+  /** Energy and coin pills in the theme's colours. */
+  private drawPills() {
+    const t = this.theme;
+    this.pills.clear();
+    for (const [x, w] of [[10, 138], [154, 104]]) {
+      this.pills.roundRect(x, 6, w, 34, 17).fill({ color: t.pill ?? 0x000000, alpha: t.pill === undefined ? 0.55 : 0.95 }).stroke({ width: t.outline ? 2 : 2.5, color: t.outline ?? INK });
+    }
+    for (const text of [this.hudEnergy, this.hudCoins]) {
+      text.style.fill = t.pillText ?? 0xffffff;
+      text.style.stroke = t.pill === undefined ? { color: INK, width: 3 } : { width: 0 };
+    }
+  }
+
+  /** A card on the main screen, outlined in the theme's colour. */
+  private card(rect: Rect, color: number, alpha = 1, accent?: number, radius = 12) {
+    return drawCard(this.layer, rect, color, alpha, accent, radius, this.theme.outline ?? INK);
   }
 
   /** Theme art (drawn for 360x720) scaled to cover the current view height, centred horizontally. */
@@ -289,7 +330,7 @@ export class GameView {
       const icon = iconSprite(r.itemId, x, iy + 1, ICON_SMALL);
       if (icon) this.layer.addChild(icon);
       const tx = x + ICON_SMALL + 3;
-      const color = have >= r.count ? READY : 0xffffff;
+      const color = have >= r.count ? this.theme.ready : this.theme.text;
       this.layer.addChild(fitText(info.name, tx, iy - 1, 12, color, x + w - tx));
       this.layer.addChild(makeText(`${itemLabel(r.itemId)} ${Math.min(have, r.count)}/${r.count}`, tx, iy + 13, 12, color));
     });
@@ -303,7 +344,7 @@ export class GameView {
       const icon = iconSprite(r.itemId, cx + (STORY_COL - STORY_ICON) / 2, y, STORY_ICON);
       if (icon) this.layer.addChild(icon);
       const label = `${itemLabel(r.itemId)} ${Math.min(have, r.count)}/${r.count}`;
-      const t = makeText(label, 0, y + STORY_ICON + 2, 12, have >= r.count ? READY : 0xffffff);
+      const t = makeText(label, 0, y + STORY_ICON + 2, 12, have >= r.count ? this.theme.ready : this.theme.text);
       t.x = cx + (STORY_COL - t.width) / 2;
       const hit = new Graphics().rect(cx, y - 2, STORY_COL, STORY_ICON + 20).fill({ color: 0x000000, alpha: 0.001 });
       hit.eventMode = "static";
@@ -341,14 +382,14 @@ export class GameView {
     const t = this.theme;
     const storyReady = g.canDeliverStory();
     // A deliverable order lights up green; otherwise a boss keeps its red frame.
-    drawCard(this.layer, sc, boss ? 0x4a2020 : t.storyCard, t.cardAlpha, storyReady ? READY : boss ? 0xe0483a : undefined);
+    this.card(sc, boss ? t.bossCard : t.storyCard, t.cardAlpha, storyReady ? READY : boss ? 0xe0483a : undefined);
     if (stage) {
       const head = `${boss ? "👑 BOSS　" : ""}第 ${g.stageIndex + 1}/${story.stages.length} 關　${stage.title}${stage.rewardShard ? "　🧩+1" : ""}`;
-      this.layer.addChild(makeText(head, sc.x + 10, sc.y + 8, 14, boss ? 0xff8a7a : t.accent));
+      this.layer.addChild(makeText(head, sc.x + 10, sc.y + 8, 14, boss ? t.bossText : t.accent));
       this.drawStoryRequirements(stage.requirements, sc.x + 8, sc.y + 30);
       const bx = sc.x + sc.w - 10 - 70;
       this.deliverButton({ x: bx, y: sc.y + 26, w: 70, h: 40 }, "交付", storyReady, stage.requirements, sc, () => g.deliverStory());
-      const reward = makeText(`🪙${stage.reward} ⚡${stage.rewardEnergy}`, 0, sc.y + 71, 12, 0xd8cbb8);
+      const reward = makeText(`🪙${stage.reward} ⚡${stage.rewardEnergy}`, 0, sc.y + 71, 12, t.muted);
       reward.x = bx + 35 - reward.width / 2;
       this.layer.addChild(reward);
     } else {
@@ -358,7 +399,7 @@ export class GameView {
     g.randomOrders.forEach((o, i) => {
       const rect = randomCardRect(i);
       const ready = g.canDeliverRandom(o.id);
-      drawCard(this.layer, rect, t.randomCard, t.cardAlpha, ready ? READY : undefined);
+      this.card(rect, t.randomCard, t.cardAlpha, ready ? READY : undefined);
       this.layer.addChild(makeText("隨機訂單", rect.x + 8, rect.y + 5, 12, t.subtle));
       this.drawRequirements(o.requirements, rect.x + 6, rect.y + 25, rect.w - 10);
       this.deliverButton({ x: rect.x + 6, y: rect.y + rect.h - 40, w: rect.w - 12, h: 32 }, `交付 🪙${o.reward}`, ready, o.requirements, rect, () =>
@@ -381,7 +422,7 @@ export class GameView {
       const t = this.theme;
       const color = station === "prep" ? t.prepFrame : t.spiceFrame;
       const frame = { x: first.x, y: first.y, w: CELL * STATION_SLOTS[station], h: CELL };
-      drawCard(this.layer, frame, t.cell, Math.min(1, t.cellAlpha + 0.2), color, 10);
+      this.card(frame, t.cell, Math.min(1, t.cellAlpha + 0.2), color, 10);
       for (let slot = 0; slot < STATION_SLOTS[station]; slot++) {
         const r = this.slotRect(station, slot);
         const id = g.stations[station][slot];
@@ -417,16 +458,22 @@ export class GameView {
     hit.eventMode = "static";
     hit.cursor = "pointer";
     hit.on("pointertap", onTap);
-    const t = makeText(label, 0, 0, 12, 0xa89f90);
+    const t = makeText(label, 0, 0, 12, this.theme.muted);
     t.style.align = "center";
     t.position.set(r.x + (r.w - t.width) / 2, r.y + (r.h - t.height) / 2);
     this.layer.addChild(hit, t);
   }
 
   private drawBoard() {
+    if (this.theme.boardFrame !== undefined) {
+      const first = this.cellRect(0);
+      this.card({ x: first.x - 4, y: first.y - 4, w: COLS * CELL + 8, h: ROWS * CELL + 8 }, this.theme.boardFrame, 1, undefined, 12);
+    }
     for (let i = 0; i < COLS * ROWS; i++) {
       const r = this.cellRect(i);
-      this.layer.addChild(new Graphics().roundRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 6).fill({ color: this.theme.cell, alpha: this.theme.cellAlpha }));
+      const { cell, cellAlt, cellAlpha } = this.theme;
+      const color = cellAlt !== undefined && (Math.floor(i / COLS) + (i % COLS)) % 2 === 1 ? cellAlt : cell;
+      this.layer.addChild(new Graphics().roundRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 6).fill({ color, alpha: cellAlpha }));
     }
     const needed = this.neededItems();
     this.cellNodes = new Map();
@@ -457,7 +504,7 @@ export class GameView {
     c.hitArea = new Rectangle(0, 0, CELL, CELL);
     const icon = iconSprite(id, 4, 4, CELL - 8);
     if (info.kind === "generator") {
-      c.addChild(new Graphics().roundRect(3, 3, CELL - 6, CELL - 6, 8).fill(0x1f1a17).stroke({ width: 3, color }));
+      c.addChild(new Graphics().roundRect(3, 3, CELL - 6, CELL - 6, 8).fill(this.theme.generatorTile ?? 0x1f1a17).stroke({ width: 3, color }));
     } else if (info.kind === "special") {
       const tier = recipeFor(id)?.tier ?? "daily";
       c.addChild(new Graphics().roundRect(3, 3, CELL - 6, CELL - 6, 8).stroke({ width: tier === "daily" ? 2 : 3, color: TIER_COLORS[tier], alpha: 0.9 }));
